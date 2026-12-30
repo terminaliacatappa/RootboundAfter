@@ -1,0 +1,12 @@
+@font-face{
+  font-family:"Grove Pixel";
+  src:url("grove-pixel.ttf") format("truetype");
+  font-weight:400;
+  font-display:swap;
+}
+:root{--game-font:"Grove Pixel",monospace}
+body,body *,body #name,body #walk,body #speakerName,body nav button{
+  font-family:var(--game-font);
+  font-weight:400;
+  font-synthesis:none;
+}

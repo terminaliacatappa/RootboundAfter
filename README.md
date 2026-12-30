@@ -15,6 +15,7 @@ From the repository root, run `python -m http.server 8000` and open [localhost:8
 ## Files
 
 - `index.html` contains the layout and styles.
+- `type.css` and `grove-pixel.ttf` provide the shared pixel typeface for the creator, field and dialogue.
 - `app.js` handles the editor, camera, animation controls, and local saves.
 - `model.js` renders the animated mesh and applies face, body, and coat changes.
 - `freddie.glb` is Freddie's rigged model from Catappa.

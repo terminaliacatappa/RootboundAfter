@@ -187,15 +187,6 @@ function populate(model){
  talker.rig.draw({clip:'Sit',time:0,yaw:-18,pitch:10,headTurn:-10,scale:150,cx:0,cy:.8,headScale:1.34,headLift:12});
  const c=byId('speakerArt').getContext('2d');c.imageSmoothingEnabled=false;
  c.drawImage(talker.image,196,168,240,217,0,0,62,56);
- // Pixel lettering for the single test line. The canvas carries the text alternative.
- const letters=[[17,27,21,21,17,17,17],[0,0,14,17,31,16,15],[0,0,14,17,17,17,14],[0,0,17,17,21,21,10],[4,4,4,4,4,0,4]];
- const text=byId('words').getContext('2d');
- for(const offset of [1,0]){
-   text.fillStyle=offset?'#09132a':'#fff4d0';
-   letters.forEach((rows,i)=>rows.forEach((bits,j)=>{
-     for(let k=0;k<5;k++)if(bits&(16>>k))text.fillRect(6*i+k+offset,j+offset,1,1);
-   }))
- }
 }
 function nearby(){return talker&&Math.hypot(x-talker.x,y-talker.y)<=TALK_RANGE}
 function conversation(open){
