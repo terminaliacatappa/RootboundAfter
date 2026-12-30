@@ -248,7 +248,7 @@ action.addEventListener('pointerdown',e=>{if(e.button===0){e.preventDefault();in
 action.addEventListener('click',e=>{if(!e.detail)interact()});
 function resize(){
  resetInput();
- const scale=Math.max(1.8,Math.min(3.5,Math.min(field.clientWidth,field.clientHeight)/180));
+ const scale=0.90*Math.max(1.8,Math.min(3.5,Math.min(field.clientWidth,field.clientHeight)/180));
  field.width=Math.round(field.clientWidth/scale);
  field.height=Math.round(field.clientHeight/scale);
  g.imageSmoothingEnabled=false;
