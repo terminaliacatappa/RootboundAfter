@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#213e32">
-<title>Rootbound After · Free walk</title>
+<title>Rootbound After · The clearing</title>
 <style>
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 :root{--rim:#ffe7a1;--ink:#1d3028;--stick:clamp(120px,min(35vw,35vh),168px);--gap:clamp(18px,6vw,70px)}
@@ -28,16 +28,53 @@ button svg{width:45%;fill:currentColor}button:active,button.pressed{transform:tr
 #bubble:after{content:'';position:absolute;top:100%;left:43%;border:7px solid transparent;border-top-color:#fff0c4}
 #load{left:50%;top:50%}
 @media(max-height:520px){footer{bottom:max(14px,env(safe-area-inset-bottom))}header{top:10px}#portrait{width:33px;height:33px}#name{font-size:13px}a.panel{padding:8px}}
+#reply,#talkMark{position:absolute;pointer-events:none;transform:translate(-50%,-100%);z-index:1}
+#reply{background:#fff0c4;color:#392c1b;box-shadow:0 0 0 3px #302d1e,0 5px #25382488;padding:7px 11px}
+#reply:after{content:'';position:absolute;top:100%;left:43%;border:7px solid transparent;border-top-color:#fff0c4}
+#reply.away:after{display:none}
+#talkMark{width:29px;height:21px;background:#fff2bc;box-shadow:0 0 0 2px #263329,0 4px #263329;border-radius:3px}
+#talkMark:before{position:absolute;content:'';background:#263329;width:4px;height:4px;left:6px;top:8px;box-shadow:7px 0 #263329,14px 0 #263329}
+#talkMark:after{content:'';position:absolute;width:8px;height:8px;left:10px;bottom:-4px;background:inherit;transform:rotate(45deg);box-shadow:2px 2px #263329}
+#talkMark.near{background:#ffcd57}
+#interact.near{background:#ffe38b;box-shadow:inset 0 -6px #c88a38,0 0 0 4px #fff4c6,0 0 0 7px #463323}
+#conversation{position:fixed;inset:0;z-index:5;background:#11233823;cursor:pointer}
+#conversation[hidden],.speaking header,.speaking footer,.speaking #talkMark,.speaking #reply{display:none}
+#window{position:absolute;left:50%;transform:translateX(-50%);bottom:max(24px,calc(env(safe-area-inset-bottom) + 12px));width:min(680px,calc(100% - 42px));height:clamp(110px,18dvh,150px);background:linear-gradient(#263d66,#152442 62%,#121d34);border:3px solid #ffe5a5;box-shadow:0 0 0 2px #776040,0 0 0 5px #111728,0 8px #10192885,inset 0 0 0 3px #0c172d,inset 0 0 0 5px #516589;padding:29px 26px;color:#fff6d7}
+#window:before,#window:after{position:absolute;content:'';width:7px;height:7px;background:#ffdf89;border:2px solid #503c34;transform:rotate(45deg);top:-7px}
+#window:before{left:-6px}#window:after{right:-6px}
+#speakerArt{position:absolute;left:0;bottom:calc(100% + 3px);width:clamp(104px,30vw,138px);height:auto;image-rendering:pixelated;filter:drop-shadow(3px 0 #192438) drop-shadow(-3px 0 #192438) drop-shadow(0 -3px #192438)}
+#speakerName{position:absolute;bottom:calc(100% + 6px);left:clamp(104px,30vw,138px);letter-spacing:1px;padding:5px 16px;color:#ffe298;background:#172744;border:2px solid #f3cb82;box-shadow:0 0 0 3px #111728;font:bold 18px monospace;text-shadow:2px 2px #050e21}
+#words{width:120px;height:32px;image-rendering:pixelated}
+#advance{position:absolute;right:21px;bottom:19px;width:20px;height:4px;background:#ffdd89;animation:bob .85s steps(2) infinite}
+#advance:before,#advance:after{position:absolute;content:'';background:inherit}
+#advance:before{left:4px;top:4px;width:12px;height:4px}
+#advance:after{left:8px;top:8px;width:4px;height:4px}
+@keyframes bob{50%{transform:translateY(-4px)}}
+@media(max-height:520px){
+ #window{height:86px;bottom:max(14px,env(safe-area-inset-bottom));padding:22px}
+ #speakerArt{width:88px}#speakerName{left:90px;font-size:15px}
+}
+@media(prefers-reduced-motion:reduce){#advance{animation:none}}
 </style>
 <main>
-<canvas id="field" aria-label="Open field. Drag the joystick or use the arrow keys or WASD to walk. Push farther or hold Shift to run. Press Interact or E to meow."></canvas>
+<canvas id="field" aria-label="Open field. Drag the joystick or use the arrow keys or WASD to walk. Push farther or hold Shift to run. Press Interact or E to talk near the marked cat, or meow anywhere else."></canvas>
 <header><div class="panel"><canvas id="portrait" width="48" height="48"></canvas><div><span id="name">Freddie</span><small id="state">Idle</small></div></div>
 <a class="panel" href="../">Cat creator</a></header>
 <div id="load">Loading…</div><div id="bubble" hidden>Meow!</div>
 <footer>
 <div id="pad" role="group" aria-label="Movement joystick"><svg viewBox="0 0 100 100"><path d="M44 12L50 5L56 12ZM44 88L50 95L56 88ZM12 44L5 50L12 56ZM88 44L95 50L88 56Z"/></svg><div id="knob"></div></div>
-<button id="interact"><svg viewBox="0 0 32 28"><ellipse cx="5" cy="11" rx="3" ry="4"/><ellipse cx="12" cy="5" rx="3" ry="4.5"/><ellipse cx="20" cy="5" rx="3" ry="4.5"/><ellipse cx="27" cy="11" rx="3" ry="4"/><path d="M7 20Q16 3 25 20Q29 29 18 26Q16 25 14 26Q3 29 7 20"/></svg>Interact</button>
+<button id="interact"><svg viewBox="0 0 32 28"><ellipse cx="5" cy="11" rx="3" ry="4"/><ellipse cx="12" cy="5" rx="3" ry="4.5"/><ellipse cx="20" cy="5" rx="3" ry="4.5"/><ellipse cx="27" cy="11" rx="3" ry="4"/><path d="M7 20Q16 3 25 20Q29 29 18 26Q16 25 14 26Q3 29 7 20"/></svg><span id="verb">Interact</span></button>
 </footer>
+<div id="talkMark" hidden aria-hidden="true"></div>
+<div id="reply" role="status" hidden>Meow!</div>
+<div id="conversation" role="dialog" aria-modal="true" aria-labelledby="speakerName" aria-describedby="words" tabindex="-1" hidden>
+ <div id="window">
+  <canvas id="speakerArt" width="62" height="56" aria-hidden="true"></canvas>
+  <span id="speakerName"></span>
+  <canvas id="words" width="30" height="8" role="img" aria-label="Meow!">Meow!</canvas>
+  <span id="advance" aria-label="Tap to close"></span>
+ </div>
+</div>
 </main>
 <script src="../model.js"></script>
 <script src="../walk/walk.js"></script>

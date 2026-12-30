@@ -67,7 +67,7 @@ function release(event){
  pointer=null;stickX=stickY=0;knob.style.transform='';
 }
 pad.onpointerdown=e=>{
- if(pointer!==null||e.button!==0)return;
+ if(speaking||pointer!==null||e.button!==0)return;
  e.preventDefault();pointer=e.pointerId;pad.setPointerCapture(pointer);moveStick(e)
 };
 pad.onpointermove=moveStick;
@@ -81,6 +81,11 @@ window.addEventListener('pagehide',resetInput);
 const movement=['ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 window.addEventListener('keydown',e=>{
  if(e.altKey||e.metaKey||e.ctrlKey)return;
+ if(speaking){
+   e.preventDefault();
+   if(!e.repeat&&['KeyE','Space','Enter','Escape'].includes(e.code))conversation(false);
+   return
+ }
  if(movement.includes(e.code)){e.preventDefault();keys.add(e.code)}
  if(e.code==='KeyE'||e.code==='Space'&&e.target===document.body){
    e.preventDefault();if(!e.repeat)interact()
@@ -138,10 +143,115 @@ function advancePose(dt,moving,speed,velocity){
 let hasMoved=false;
 let step=0,side=3;
 const prints=[];
+// The two visitors stay in their original spots for this visit.
+const talkMark=byId('talkMark'),reply=byId('reply'),dialogue=byId('conversation');
+let talker,listener,replyAt=-Infinity,speaking=false,near=false;
+const TALK_RANGE=44;
+const pick=items=>items[Math.floor(Math.random()*items.length)];
+const coats=[
+ ['Calico','#fff0cc','#322632','#ea782c'],['Tuxedo','#302b37','#fff8e8','#aaaabe'],
+ ['Tabby','#df9148','#693326','#ba6632'],['Marbled','#a2a6b0','#414253','#edeacd'],
+ ['Colourpoint','#f2dcb6','#584143','#885f51'],['Tortie','#3b2b31','#dc702e','#f5be75'],
+ ['Harlequin','#fff1da','#4a4249','#cb7235'],['Solid','#8495ac','#423031','#c58142']
+];
+function visitor(model,coat,x,y,yaw){
+ const [style,base,ink,accent]=coat;
+ const appearance={style,coat:base,ink,accent,mark:'#fff0cc',pattern:'Natural',
+   eye:pick(['#bde77c','#f3bd4e','#81dcf5']),face:pick(['Kitten','Round','Wedge','Broad','Lynx']),
+   floof:pick([25,50,75]),build:pick([35,50,65]),fur:pick([35,50,65]),
+   ears:50,angle:50,paws:50,tail:50,plume:50,curve:'Full',toes:'Soft',earType:pick(['Pointed','Round'])};
+ const image=document.createElement('canvas');
+ image.width=image.height=600;
+ const rig=Freddie(image,model);
+ rig.update(appearance);
+ const poses=[];
+ // Reuse a small number of rendered frames instead of skinning three cats every tick.
+ function frame(index){
+   if(!poses[index]){
+     const pose=document.createElement('canvas');pose.width=pose.height=120;
+     const c=pose.getContext('2d');c.imageSmoothingEnabled=false;
+     rig.draw({clip:'Sit',time:index===2?1.2:0,yaw,pitch:31,headScale:1.34,scale:128,
+       cx:0,cy:.65,headLift:[15,18,14,37][index]});
+     c.drawImage(image,0,0,120,120);poses[index]=pose;
+   }
+   return poses[index]
+ }
+ return {x,y,frame,rig,image}
+}
+function populate(model){
+ const first=pick(coats),wide=field.height<255;
+ talker=visitor(model,first,wide?-62:-45,wide?-12:-53,-34);
+ listener=visitor(model,pick(coats.filter(c=>c!==first)),wide?62:45,wide?18:47,34);
+ const name=pick(['Miso','Pandan','Taro','Kaya','Kopi','Sago'].filter(n=>n!==byId('name').textContent));
+ byId('speakerName').textContent=name;
+ talker.rig.draw({clip:'Sit',time:0,yaw:-18,pitch:10,headTurn:-10,scale:150,cx:0,cy:.8,headScale:1.34,headLift:12});
+ const c=byId('speakerArt').getContext('2d');c.imageSmoothingEnabled=false;
+ c.drawImage(talker.image,196,168,240,217,0,0,62,56);
+ // Pixel lettering for the single test line. The canvas carries the text alternative.
+ const letters=[[17,27,21,21,17,17,17],[0,0,14,17,31,16,15],[0,0,14,17,17,17,14],[0,0,17,17,21,21,10],[4,4,4,4,4,0,4]];
+ const text=byId('words').getContext('2d');
+ for(const offset of [1,0]){
+   text.fillStyle=offset?'#09132a':'#fff4d0';
+   letters.forEach((rows,i)=>rows.forEach((bits,j)=>{
+     for(let k=0;k<5;k++)if(bits&(16>>k))text.fillRect(6*i+k+offset,j+offset,1,1);
+   }))
+ }
+}
+function nearby(){return talker&&Math.hypot(x-talker.x,y-talker.y)<=TALK_RANGE}
+function conversation(open){
+ speaking=open;resetInput();
+ dialogue.hidden=!open;
+ document.body.classList.toggle('speaking',open);
+ if(open){
+   meow=replyAt=-Infinity;bubble.hidden=reply.hidden=true;
+   yaw=-Math.atan2(talker.x-x,talker.y-y)*180/Math.PI;
+   dialogue.focus({preventScroll:true});
+ }else action.focus({preventScroll:true});
+}
+dialogue.addEventListener('click',()=>conversation(false));
 function interact(){
+ if(speaking){conversation(false);return}
+ if(!listener)return;
+ if(nearby()){conversation(true);return}
  meow=performance.now();
+ if(replyAt<meow)replyAt=meow+610;
  action.classList.add('pressed');
  bubble.hidden=false;
+}
+function place(el,px,py){
+ el.style.left=px+'px';el.style.top=py+'px'
+}
+function actors(now,cx,cy,sx,sy){
+ const kx=field.clientWidth/field.width,ky=field.clientHeight/field.height;
+ const age=now-replyAt,answering=age>=0&&age<1050;
+ if(near!==nearby()){
+   near=nearby();action.classList.toggle('near',near);
+   byId('verb').textContent=near?'Talk':'Interact';
+ }
+ const cast=[{x,y,body:sprite},talker,listener].sort((a,b)=>a.y-b.y);
+ for(const actor of cast){
+   if(actor.body){g.drawImage(sprite,sx-49,sy-61,98,98);continue}
+   const px=Math.round(cx+actor.x-cameraX),py=Math.round(cy+actor.y-cameraY);
+   const visible=px>-18&&px<field.width+18&&py>0&&py<field.height+38;
+   const talks=actor===talker;
+   if(visible){
+     const phase=Math.floor(now/580+(talks?0:2))%4;
+     const calling=talks?speaking:answering&&age<450;
+     g.drawImage(actor.frame(calling?3:[0,1,0,2][phase]),px-49,py-61,98,98)
+   }
+   if(talks){
+     talkMark.hidden=!visible||speaking;
+     if(visible)place(talkMark,px*kx,Math.max(28,(py-43)*ky))
+   }else{
+     reply.hidden=!answering||speaking;
+     if(answering){
+       const left=Math.max(50,Math.min(field.clientWidth-50,px*kx));
+       const top=Math.max(118,Math.min(field.clientHeight-140,(py-44)*ky));
+       reply.classList.toggle('away',!visible);
+       place(reply,left,top)
+     }
+   }
+ }
 }
 action.addEventListener('pointerdown',e=>{if(e.button===0){e.preventDefault();interact()}});
 action.addEventListener('click',e=>{if(!e.detail)interact()});
@@ -189,6 +299,10 @@ function tick(now){
    const distance=dt*velocity;
    dx/=mag;dy/=mag;
    x+=dx*distance;y+=dy*distance;
+   for(const npc of [talker,listener]){
+     const ax=x-npc.x,ay=y-npc.y,r=Math.hypot(ax,ay);
+     if(r<29&&r>0){x=npc.x+ax*29/r;y=npc.y+ay*29/r}
+   }
    const target=-Math.atan2(dx,dy)*180/Math.PI;
    const delta=((target-yaw+540)%360)-180;
    yaw+=Math.max(-dt*950,Math.min(dt*950,delta));
@@ -200,6 +314,7 @@ function tick(now){
      prints.push({x:x-dx*10+dy*side,y:y-dy*10-dx*side,born:now});
    }
  }
+ if(speaking)idle=0;
  advancePose(dt,moving,speed,velocity);
  const age=now-meow;
  if(now-painted>=1000/(hop<1?40:moving||blend<1||age<500?24:12)){
@@ -232,13 +347,15 @@ function tick(now){
    bubble.style.left=(sx/w*100)+'%';
    bubble.style.top=((sy-44-age*.006)/h*100)+'%';
  }else bubble.hidden=true;
- g.drawImage(sprite,sx-49,sy-61,98,98);
+ actors(now,cx,cy,sx,sy);
  requestAnimationFrame(tick)
 }
 async function start(){
  const response=await fetch('../freddie.glb');
  if(!response.ok)throw Error('Model unavailable');
- cat=Freddie(sprite,await response.arrayBuffer());
+ const model=await response.arrayBuffer();
+ cat=Freddie(sprite,model);
+ populate(model);
  if(design?.d)cat.update(design.d);
  cat.draw({clip:'Sit',time:0,yaw:0,pitch:9,scale:144,cx:0,cy:.8,headScale,headLift:10});
  const portrait=byId('portrait').getContext('2d');

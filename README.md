@@ -2,9 +2,11 @@
 
 A prototype cat character creator for the sequel to Rootbound. Design a cat, rotate the preview, and try seven animations. Save designs in the current browser or export transparent PNGs.
 
-## Movement test
+## Movement and dialogue test
 
-Open [Free walk](walk/) directly to play as Freddie, or choose Walk in the creator to try your current cat. Drag the left stick to walk, push toward the rim to run and release to stop. After eight seconds idle the cat lies down. Freddie steps straight into a walk and only hops when starting directly into a run. The paw button shows a meow and a ripple. On desktop use WASD or the arrow keys, hold Shift to run and press E to interact. The field has no obstacles or interactable objects yet.
+Open [Free walk](walk/) directly to play as Freddie, or choose Walk in the creator to try your current cat. Drag the left stick to walk, push toward the rim to run and release to stop. After eight seconds idle the cat lies down. Freddie steps straight into a walk and only hops when starting directly into a run. On desktop use WASD or the arrow keys, hold Shift to run and press E to interact.
+
+Two random cats appear in the clearing. Approach the cat with the speech marker and press Talk to open its dialogue. Tap to close, or use Enter, E, Space or Escape. Away from the speaker, Interact makes the player meow and the second cat answers with a speech bubble.
 
 ## Run locally
 
