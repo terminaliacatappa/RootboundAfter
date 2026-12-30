@@ -23,9 +23,20 @@ function Freddie(canvas,glb){
   function sample(name,time){const c=clips[name],t=((time%c.dur)+c.dur)%c.dur,R=nodes.map(n=>[n.translation||[0,0,0],[0,0,0,1]]);
     for(const h of c.ch){let i=0;while(i<h.t.length-2&&h.t[i+1]<=t)i++;const u=(t-h.t[i])/(h.t[i+1]-h.t[i]),k=h.p==='rotation'?4:3,o=[];let s=0;for(let a=0;a<k;a++){o[a]=h.v[i*k+a]*(1-u)+h.v[(i+1)*k+a]*u;s+=o[a]*o[a]}if(k===4){s=Math.sqrt(s);R[h.n][1]=o.map(a=>a/s)}else R[h.n][0]=o}return R}
   const nl=(a,b,u)=>{const s=a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3]<0?-1:1,o=a.map((v,i)=>v*(1-u)+b[i]*s*u),l=Math.hypot(...o);return o.map(v=>v/l)};
-  /* o: clip,time, from,fromTime,blend (0..1), yaw,pitch (deg), scale (canvas px per unit), cx,cy (what sits mid-canvas), pixel (canvas px per art pixel, 0 = smooth), palette, line, shadow, headTurn (deg), headScale, whiskers */
+  const mixPose=(start,end,t)=>end.map((r,i)=>[
+    r[0].map((v,k)=>start[i][0][k]*(1-t)+v*t),nl(start[i][1],r[1],t)
+  ]);
+  let lastPose;
   function draw(o){
-    let R=sample(o.clip,o.time);if(o.from&&o.blend<1){const F=sample(o.from,o.fromTime);R=R.map((r,i)=>[r[0].map((v,k)=>F[i][0][k]*(1-o.blend)+v*o.blend),nl(F[i][1],r[1],o.blend)])}
+    let R=sample(o.clip,o.time);
+    if(o.runWeight>0)R=mixPose(R,sample('Run',o.runTime),o.runWeight);
+    if(o.hopWeight>0)R=mixPose(R,sample('Pounce',o.hopTime),o.hopWeight);
+    if(o.fromPose&&o.blend<1)R=mixPose(o.fromPose,R,o.blend);
+    lastPose=R;
+    if(o.lift){
+      // Raise the skeleton in world space while the shadow stays on the ground.
+      R[0][0][1]+=o.lift;
+    }
     const W=[],hs=o.headScale||1,ht=(o.headTurn||0)*Math.PI/360,hl=-(o.headLift||0)*Math.PI/360,world=i=>W[i]||(W[i]=par[i]<0?trs(...R[i]):mul(world(par[i]),i===HEAD?mul(trs(...R[i]),trs([0,0,0],[Math.cos(ht)*Math.sin(hl),Math.sin(ht)*Math.cos(hl),-Math.sin(ht)*Math.sin(hl),Math.cos(ht)*Math.cos(hl)]).map((v,k)=>k<12?v*hs:v)):trs(...R[i])));joints.forEach((j,k)=>flat.set(mul(world(j),ibm.subarray(k*16,k*16+16)),k*16));
     const w=canvas.width,h=canvas.height,y=o.yaw*Math.PI/180,p=o.pitch*Math.PI/180,E=[Math.sin(y)*Math.cos(p),Math.sin(p),Math.cos(y)*Math.cos(p)],X=[Math.cos(y),0,-Math.sin(y)],U=[-Math.sin(y)*Math.sin(p),Math.cos(p),-Math.cos(y)*Math.sin(p)];
     const s=o.scale*size/w,c=o.cy??.6,cz=o.cx??-.15;
@@ -80,7 +91,7 @@ function Freddie(canvas,glb){
     out.fillStyle='#13211e46';out.beginPath();out.ellipse(300,300+o.scale*c*Math.cos(p),o.scale*.76,o.scale*.17,0,0,7);out.fill();
     out.imageSmoothingEnabled=false;out.drawImage(off,0,0,600,600)
   }
-  return {draw,clips,update(d){data=morph(raw,d)}}
+  return {draw,clips,get pose(){return lastPose},update(d){data=morph(raw,d)}}
 }
 function morph(r,d){
  const fur=new Uint8Array(r.POSITION.length),p=r.POSITION.slice(),c=r.COLOR_0.slice(),k=r.JOINTS_0,w=r.WEIGHTS_0;

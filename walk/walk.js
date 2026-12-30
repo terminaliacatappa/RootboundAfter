@@ -78,7 +78,7 @@ function resetInput(){
 window.addEventListener('blur',resetInput);
 document.addEventListener('visibilitychange',resetInput);
 window.addEventListener('pagehide',resetInput);
-const movement=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+const movement=['ShiftLeft','ShiftRight','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 window.addEventListener('keydown',e=>{
  if(e.altKey||e.metaKey||e.ctrlKey)return;
  if(movement.includes(e.code)){e.preventDefault();keys.add(e.code)}
@@ -88,7 +88,38 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
 let x=0,y=0,cameraX=0,cameraY=0,yaw=-32,last=0,painted=-Infinity;
-let clip='Sit',time=0,from,fromTime,blend=1,meow=-Infinity;
+const WALK=84,RUN=156,REST_DELAY=8,HOP_DURATION=.32;
+const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t)};
+let clip='Sit',time=0,fromPose,blend=1,meow=-Infinity;
+let idle=0,hop=1,runTime=0,runWeight=0,running=false;
+function advancePose(dt,moving,speed,velocity){
+ const idleBeforeMove=idle;
+ idle=moving?0:idle+dt;
+ const next=moving?'Walk':idle>=REST_DELAY?'Rest':'Sit';
+ if(next!==clip){
+   // Start from what was actually on screen, even if the previous blend was interrupted.
+   fromPose=cat.pose;
+   if(moving){
+     hop=idleBeforeMove>.23||!hasMoved?0:1;
+     hasMoved=true;
+     runTime=0;
+   }else{
+     hop=1;runWeight=0;
+   }
+   clip=next;time=0;blend=0;painted=-Infinity;
+ }
+ const duration=clip==='Rest'?.72:moving?.13:1/6;
+ blend=Math.min(1,blend+dt/duration);
+ hop=Math.min(1,hop+dt/HOP_DURATION);
+ running=moving&&speed>=(running?.66:.74);
+ const target=moving?smooth((speed-.62)/.22):0;
+ runWeight+=(target-runWeight)*(1-Math.exp(-dt*22));
+ time+=dt*(moving?Math.min(1.72,velocity/50):1);
+ runTime+=dt*velocity/106;
+ const label=moving?(running?'Running':'Walking'):clip==='Rest'?'Resting':'Idle';
+ if(byId('state').textContent!==label)byId('state').textContent=label;
+}
+let hasMoved=false;
 let step=0,side=3;
 const prints=[];
 function interact(){
@@ -133,10 +164,13 @@ function tick(now){
    dx=down('ArrowRight','KeyD')-down('ArrowLeft','KeyA');
    dy=down('ArrowDown','KeyS')-down('ArrowUp','KeyW');
  }
- const mag=Math.hypot(dx,dy),speed=Math.min(1,mag);
+ const mag=Math.hypot(dx,dy);
+ // Keyboard walks by default. Touch reserves the outer travel for running.
+ const speed=pointer===null&&mag?(down('ShiftLeft','ShiftRight')?1:.68):Math.min(1,mag);
+ const velocity=speed<=.68?WALK*speed/.68:WALK+(RUN-WALK)*(speed-.68)/.32;
  const moving=speed>.001;
  if(moving){
-   const distance=dt*52*speed;
+   const distance=dt*velocity;
    dx/=mag;dy/=mag;
    x+=dx*distance;y+=dy*distance;
    const target=-Math.atan2(dx,dy)*180/Math.PI;
@@ -150,22 +184,19 @@ function tick(now){
      prints.push({x:x-dx*10+dy*side,y:y-dy*10-dx*side,born:now});
    }
  }
- const next=moving?'Walk':'Sit';
- if(clip!==next){
-   from=clip;fromTime=time;clip=next;time=0;blend=0;painted=-Infinity;
-   byId('state').textContent=moving?'Walking':'Idle'
- }
- blend=Math.min(1,blend+dt*6);
- time+=dt*(moving?speed*1.05:1);
+ advancePose(dt,moving,speed,velocity);
  const age=now-meow;
- if(now-painted>=1000/(moving||blend<1||age<500?24:12)){
-   cat.draw({clip,time,from,fromTime,blend,yaw,pitch:31,scale:128,cx:0,cy:.65,
+ if(now-painted>=1000/(hop<1?40:moving||blend<1||age<500?24:12)){
+   const arc=4*hop*(1-hop);
+   cat.draw({clip,time,fromPose,blend:clip==='Sit'?blend:smooth(blend),
+     runWeight,runTime,hopWeight:smooth(hop*4)*smooth((1-hop)*3),hopTime:.28+.54*hop,
+     lift:.16*arc,yaw,pitch:31,scale:128,cx:0,cy:.65,
      headScale,headLift:16+Math.max(0,1-age/370)*17});
    painted=now;
  }
  const w=field.width,h=field.height,cx=w/2,cy=h*.46;
  // Let the cat move slightly ahead of the camera before tracking.
- const ease=1-Math.exp(-dt*4.6);
+ const ease=1-Math.exp(-dt*(4.6+runWeight*2));
  cameraX+=(x-cameraX)*ease;cameraY+=(y-cameraY)*ease;
  const sx=Math.round(cx+x-cameraX),sy=Math.round(cy+y-cameraY);
  ground(cx,cy);

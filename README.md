@@ -4,7 +4,7 @@ A prototype cat character creator for the sequel to Rootbound. Design a cat, rot
 
 ## Movement test
 
-Open [Free walk](walk/) directly to play as Freddie, or choose Walk in the creator to try your current cat. Drag the left stick to walk and release to stop. The paw button shows a meow and a ripple. On desktop use WASD or the arrow keys and E. The field has no obstacles or interactable objects yet.
+Open [Free walk](walk/) directly to play as Freddie, or choose Walk in the creator to try your current cat. Drag the left stick to walk, push toward the rim to run and release to stop. After eight seconds idle the cat lies down. Moving from either resting pose starts with a short hop. The paw button shows a meow and a ripple. On desktop use WASD or the arrow keys, hold Shift to run and press E to interact. The field has no obstacles or interactable objects yet.
 
 ## Run locally
 
