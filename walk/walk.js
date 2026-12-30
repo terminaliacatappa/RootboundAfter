@@ -110,7 +110,7 @@ function advancePose(dt,moving,speed,velocity){
    if(moving){
      const settled=idleBeforeMove>.23||!hasMoved;
      hop=running&&settled?0:1;
-     launchWindow=settled && !running && pointer!==null ? .24 : 0;
+     launchWindow=settled && !running && pointer!==null ? .32 : 0;
      heldFor=0;peakSpeed=0;
      hasMoved=true;
      runTime=0;
@@ -127,7 +127,7 @@ function advancePose(dt,moving,speed,velocity){
      if(speed>peakSpeed+.025){peakSpeed=speed;heldFor=0}
      heldFor+=dt;
      // Holding a walking pace commits to a grounded start.
-     launchWindow=heldFor>=.08?0:launchWindow-dt;
+     launchWindow=heldFor>=.12?0:launchWindow-dt;
    }
  }
  const duration=clip==='Rest'?.72:moving?.13:1/6;
