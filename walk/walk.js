@@ -93,6 +93,7 @@ const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t)};
 let clip='Sit',time=0,fromPose,blend=1,meow=-Infinity;
 let idle=0,hop=1,runTime=0,runWeight=0,running=false;
 function advancePose(dt,moving,speed,velocity){
+ running=moving&&speed>=(running?.66:.74);
  const idleBeforeMove=idle;
  idle=moving?0:idle+dt;
  const next=moving?'Walk':idle>=REST_DELAY?'Rest':'Sit';
@@ -100,7 +101,8 @@ function advancePose(dt,moving,speed,velocity){
    // Start from what was actually on screen, even if the previous blend was interrupted.
    fromPose=cat.pose;
    if(moving){
-     hop=idleBeforeMove>.23||!hasMoved?0:1;
+     // Only a direct run from rest launches a hop. Accelerating later stays grounded.
+     hop=running && (idleBeforeMove>.23||!hasMoved) ? 0 : 1;
      hasMoved=true;
      runTime=0;
    }else{
@@ -111,7 +113,6 @@ function advancePose(dt,moving,speed,velocity){
  const duration=clip==='Rest'?.72:moving?.13:1/6;
  blend=Math.min(1,blend+dt/duration);
  hop=Math.min(1,hop+dt/HOP_DURATION);
- running=moving&&speed>=(running?.66:.74);
  const target=moving?smooth((speed-.62)/.22):0;
  runWeight+=(target-runWeight)*(1-Math.exp(-dt*22));
  time+=dt*(moving?Math.min(1.72,velocity/50):1);
