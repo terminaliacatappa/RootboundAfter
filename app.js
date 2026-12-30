@@ -97,3 +97,12 @@ const grove=new Image();grove.onload=()=>{
  g.putImageData(frame,0,0);
  document.querySelector('section').style.setProperty('--grove','url('+bg.toDataURL()+')')
 };grove.src='grove.png';
+
+// Keep the current design when returning from the field, without changing saved cats.
+$('#walk').onclick=()=>{
+ try{sessionStorage.setItem('walkCat',JSON.stringify({d,name:$('#name').value.trim()||'Freddie'}))}catch{}
+};
+try{
+ const selected=JSON.parse(sessionStorage.getItem('walkCat'));
+ if(selected?.d){d={...base,...selected.d};$('#name').value=selected.name;render();update()}
+}catch{}

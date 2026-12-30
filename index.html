@@ -60,7 +60,9 @@ nav{margin-bottom:4px}
  footer{gap:4px;bottom:3%}footer select{width:80px}
  #name{font-size:18px}.actions button{font-size:12px}
 }
-</style><main><section><header><h1>Rootbound</h1><small>Character creator</small></header><canvas width=600 height=600 aria-label="Freddie — drag to rotate"></canvas><div id=msg></div>
+#walk{position:absolute;z-index:1;right:4%;top:4%;background:#162f29ed;color:#ffefbc;border:2px solid #debc73;box-shadow:0 0 0 2px #192d25;padding:10px 12px;font:bold 14px monospace;text-decoration:none}
+@media(max-width:1100px){#walk{top:22%;right:3%;font-size:12px;padding:8px}}
+</style><main><section><header><h1>Rootbound</h1><small>Character creator</small></header><a id="walk" href="walk/">Walk ▸</a><canvas width=600 height=600 aria-label="Freddie — drag to rotate"></canvas><div id=msg></div>
 <footer><button id=left title="Rotate left"></button><select id=pose aria-label=Animation></select><button id=right title="Rotate right"></button><button id=pause title="Pause animation"></button><button id=zoom title="Zoom"></button><button id=photo title="Save transparent PNG"></button></footer></section>
 <aside><div class=cap>Cat name</div><div class=row><input id=name maxlength=22 aria-label="Cat name" value=Freddie><button id=reset title="Restore Freddie"></button><button id=load title="Saved cats"></button></div><nav></nav><div id=fields role="region" aria-label="Customisation options" tabindex="0"></div><div class=actions><button id=random></button><button id=save></button></div></aside></main><dialog><div class=row><h2>Saved cats</h2><button id=close>Close</button></div><div id=slots></div></dialog>
 <script src=model.js></script><script src=app.js></script></html>
