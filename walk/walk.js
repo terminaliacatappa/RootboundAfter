@@ -92,6 +92,8 @@ const WALK=84,RUN=156,REST_DELAY=8,HOP_DURATION=.32;
 const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t)};
 let clip='Sit',time=0,fromPose,blend=1,meow=-Infinity;
 let idle=0,hop=1,runTime=0,runWeight=0,running=false;
+// A thumb travels through the walk range on its way to a running start.
+let launchWindow=0,heldFor=0,peakSpeed=0;
 function advancePose(dt,moving,speed,velocity){
  running=moving&&speed>=(running?.66:.74);
  const idleBeforeMove=idle;
@@ -101,14 +103,27 @@ function advancePose(dt,moving,speed,velocity){
    // Start from what was actually on screen, even if the previous blend was interrupted.
    fromPose=cat.pose;
    if(moving){
-     // Only a direct run from rest launches a hop. Accelerating later stays grounded.
-     hop=running && (idleBeforeMove>.23||!hasMoved) ? 0 : 1;
+     const settled=idleBeforeMove>.23||!hasMoved;
+     hop=running&&settled?0:1;
+     launchWindow=settled && !running && pointer!==null ? .24 : 0;
+     heldFor=0;peakSpeed=0;
      hasMoved=true;
      runTime=0;
    }else{
-     hop=1;runWeight=0;
+     launchWindow=0;hop=1;runWeight=0;
    }
    clip=next;time=0;blend=0;painted=-Infinity;
+ }
+ if(launchWindow>0){
+   if(pointer===null||speed<peakSpeed-.10)launchWindow=0;
+   else if(running){
+     hop=0;launchWindow=0;painted=-Infinity;
+   }else{
+     if(speed>peakSpeed+.025){peakSpeed=speed;heldFor=0}
+     heldFor+=dt;
+     // Holding a walking pace commits to a grounded start.
+     launchWindow=heldFor>=.08?0:launchWindow-dt;
+   }
  }
  const duration=clip==='Rest'?.72:moving?.13:1/6;
  blend=Math.min(1,blend+dt/duration);
