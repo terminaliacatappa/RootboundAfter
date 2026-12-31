@@ -1,0 +1,68 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:dark;--ink:#0c191c;--text:#ffedc5;--soft:#a8c4ac;--edge:#405f54;--gold:#ffce7c}
+body{margin:0;background:var(--ink);color:var(--text);font-size:17px}
+h1,h2,p{margin:0}
+header,.tools,.foot{display:flex;align-items:center;gap:10px}
+header{background:#142927;border-bottom:1px solid var(--edge);padding:12px max(16px,calc((100% - 1136px)/2))}
+svg{width:39px}
+small{font-size:11px;letter-spacing:2px;color:var(--gold)}
+h1{font-size:25px}
+#status{margin-left:auto;color:var(--soft);font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--edge);border-radius:3px;background:#203b35;padding:9px 13px;min-height:42px}
+button{cursor:pointer;box-shadow:inset 0 -3px #0e211f55}
+button:hover:not(:disabled){border-color:var(--gold)}
+.gold{color:#352612;background:var(--gold);border-color:#ffecb3;box-shadow:inset 0 -4px #d69349}
+button:disabled,fieldset:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+main{display:grid;grid-template-columns:265px 1fr;gap:24px;max-width:1180px;margin:auto;padding:22px;height:calc(100dvh - 83px)}
+aside,section{min-width:0;min-height:0;display:flex;flex-direction:column;gap:14px}
+aside{background:#122725;border:1px solid #314f46;padding:16px}
+#cards{overflow:auto;display:flex;flex-direction:column;gap:7px;scrollbar-width:thin}
+#cards button{text-align:left;display:grid;grid-template-columns:26px 1fr;gap:5px;flex-shrink:0;padding:11px;background:#172e2b}
+#cards b{color:var(--soft);grid-row:span 2;font-size:14px}
+#cards span,#cards small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:0}
+#cards small{font-size:14px;color:var(--soft)}
+#cards button[aria-current=true]{background:#334d37;border-color:var(--gold);box-shadow:inset 4px 0 var(--gold);color:var(--gold)}
+#end,dialog p{color:var(--soft);font-size:15px;line-height:1.45}
+#screen{position:relative;flex:1;min-height:245px;border:2px solid #ae935c;box-shadow:0 0 0 3px #233731;background:#102129}
+iframe,#empty{border:none;width:100%;height:100%;position:absolute;inset:0}
+#empty{display:grid;place-items:center;text-align:center;background:#13262b;padding:20px}
+#stop{position:absolute;top:max(14px,env(safe-area-inset-top));left:14px}
+.playing #screen{position:fixed;inset:0;z-index:10;border:0}
+.playing{overflow:hidden}
+#position{margin-right:auto;color:var(--gold)}
+.tools button{font-size:15px}
+#remove{color:#ffb29c}
+fieldset{margin:0;padding:0;border:none;display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:14px;min-width:0}
+label{display:grid;gap:6px;min-width:0;color:var(--soft);font-size:15px}
+input,select,textarea{background:#132729;color:var(--text);width:100%;min-width:0;font-size:18px}
+textarea{line-height:1.42;resize:vertical;height:clamp(110px,15vh,210px)}
+.wide{grid-column:1/-1}
+.foot{justify-content:space-between;font-size:14px;color:var(--soft);padding-bottom:16px}
+dialog{color:var(--text);background:#132927;border:2px solid #caac71;width:min(420px,94%);padding:22px}
+dialog::backdrop{background:#030e14cc}
+dialog>*{width:100%;margin-top:12px}
+@media(max-width:840px){
+ header{gap:7px;padding:10px 12px}
+ svg{display:none}
+ h1{font-size:19px}
+ small{font-size:9px;letter-spacing:1px}
+ #status{font-size:12px;max-width:23vw}
+ button{padding:8px}
+ main{display:flex;flex-direction:column;height:auto;padding:12px;gap:12px}
+ aside{display:grid;grid-template-columns:1fr auto;padding:0;border:0;background:none;align-items:end;gap:8px}
+ #cards{grid-column:1/-1;grid-row:2;flex-direction:row}
+ #cards button{width:154px;padding:7px;grid-template-columns:18px 1fr;font-size:15px}
+ #end{display:none}
+ section{gap:10px}
+ #screen{flex:none;height:clamp(210px,31dvh,370px);min-height:0}
+ .playing #screen{height:100dvh}
+ .tools{gap:4px;flex-wrap:wrap;font-size:14px}
+ .tools button{font-size:14px;padding:5px 7px}
+ fieldset{grid-template-columns:1fr 1fr;gap:10px}
+ fieldset label:nth-child(3){grid-column:1/-1}
+ input,select,textarea{font-size:16px;padding:8px}
+ .foot{padding-bottom:max(16px,env(safe-area-inset-bottom))}
+}
+@media(max-width:840px){#cards{min-width:0}aside{grid-template-columns:minmax(0,1fr) auto}}

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101e20">
+<title>Scene editor · Rootbound After</title>
+<link rel="stylesheet" href="../type.css">
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<header>
+ <svg viewBox="0 0 24 24" aria-hidden="true" shape-rendering="crispEdges"><path fill="#84c899" d="M2 4h7v2h3v3h2v6H8v-2H5v-3H2z"/><path fill="#efbc66" d="M14 5h3V3h6v7h-3v3h-4v3h-3v6h-2v-7h2V8h1z"/><path fill="#365846" d="M6 7h2v2h2v2h2v2h-2v-2H8V9H6z"/></svg>
+ <div><small>ROOTBOUND AFTER</small><h1>Scene editor</h1></div>
+ <span id="status" role="status"></span>
+ <button id="files">Drafts</button><button class="gold" id="play">▶ Play</button>
+</header>
+<main>
+ <aside>
+  <label>Story section<select id="act"><option value="intro">01 · Before battle</option><option value="victory">02 · After victory</option><option value="wake">03 · Awakening</option></select></label>
+  <div id="cards" aria-label="Scene cards"></div>
+  <button id="add">+ Add card</button>
+  <p id="end"></p>
+ </aside>
+ <section>
+  <div id="screen">
+   <iframe id="preview" title="In-game scene preview"></iframe>
+   <div id="empty" hidden></div>
+   <button id="stop" hidden>Back to editor</button>
+  </div>
+  <div class="tools">
+   <strong id="position"></strong>
+   <button id="up" aria-label="Move card earlier">←</button><button id="down" aria-label="Move card later">→</button>
+   <button id="duplicate">Copy</button><button id="remove">Delete</button>
+   <button id="undo">Undo</button><button id="redo">Redo</button>
+  </div>
+  <fieldset id="form">
+   <label>Setting<select id="scene"><option value="sky">Above the clouds</option><option value="peace">Quiet estate</option><option value="alarm">Unrooted arrive</option><option value="attack">Cats join</option><option value="wake">Coastal park</option></select></label>
+   <label>Portrait<select id="portrait"><option value="none">None</option><option value="hero">Player</option><option value="guest0">Mochi</option><option value="guest1">Bean</option><option value="guest2">Soot</option></select></label>
+   <label>Speaker or heading<input id="title" maxlength="48" placeholder="Optional"></label>
+   <label class="wide">Dialogue or narration<textarea id="words" maxlength="480" placeholder="Write the next line…" rows="4"></textarea></label>
+   <div class="wide foot"><button id="name">+ Player name</button><span id="count"></span></div>
+  </fieldset>
+ </section>
+</main>
+<dialog id="drawer">
+ <h2>Story drafts</h2>
+ <p>Edits save in this browser only. Export a backup before switching devices or clearing browser data.</p>
+ <button class="gold" id="export">Export story (.json)</button>
+ <button id="import">Import story</button><input hidden type="file" id="file" accept=".json,application/json">
+ <button id="reset">Restore published story</button>
+ <p>Play starts at the selected card and stops at the end of this section. Send me the exported file when you want it included in the game.</p>
+ <button id="close">Close</button>
+</dialog>
+<script src="../play/story.js"></script>
+<script src="editor.js"></script>
+</body></html>

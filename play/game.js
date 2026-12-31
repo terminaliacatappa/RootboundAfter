@@ -64,38 +64,67 @@ function lesson(){
  battle({tutorial:true,party:[{...hero}],enemies:foes,onEnd:({won})=>{
    if(!won)return lesson();
    if(lastChapter!=='park')save(chapterKey,'coast');
-   stage('coast')
+   playAct('victory')
  }})
 }
-const pages=[
- ['sky','After the ascent','When The Ketapang became a god, it wiped humanity from the Earth. Its work done, it fell asleep high above the clouds.'],
- ['sky','The Regent','In its absence, the Regent took root. He would cover every inch of earth with plants, leaving no room for any other life.'],
- ['peace','The old estate','These days the trees spoke to the birds. The cats, as ever, spoke only when they felt like it.'],
- ['peace','Midmorning','The grass was warm. A good place for one more nap.'],
- ['alarm','The Unrooted','A rustle. Then another. The pandan tore itself out of the soil.'],
- ['attack','The Unrooted','Three cats came running from the flats. The plants were already upon them.']
-];
-let page=0;
+const preview=window.parent!==window&&location.search==='?preview';
+let act='intro',page=0,pages=[],showWake=false;
+function display(card){
+ const actor={hero,...Object.fromEntries(guests.map(u=>[u.id,u]))}[card.portrait];
+ const portrait=byId('portrait');
+ portrait.hidden=!actor;
+ if(actor){
+   const c=portrait.getContext('2d');c.clearRect(0,0,100,88);
+   drawHero(c,actor,50,85,68,'Sit',0,1);
+ }
+ const resolve=str=>str.replaceAll('{player}',()=>hero.name);
+ byId('chapter').textContent=resolve(card.title)||actor?.name||'';
+ byId('text').textContent=resolve(card.text);
+ byId('line').hidden=false;
+ byId('text').scrollTop=0;
+}
+function playAct(key){
+ act=key;pages=openingStory[key];tell(0)
+}
+function finishAct(){
+ if(act==='intro')return lesson();
+ if(act==='victory')return stage('coast');
+ enterPark()
+}
 function tell(i){
  page=i;
- if(i>=pages.length)return lesson();
- const [scene,heading,words]=pages[i];
- if(mode!==scene)stage(scene);
- byId('chapter').textContent=heading;byId('text').textContent=words;
- byId('line').hidden=false;
+ if(i>=pages.length)return finishAct();
+ const card=pages[i];
+ if(mode!==card.scene)stage(card.scene);
+ showWake=!preview&&act==='wake'&&i===0&&mode==='wake'&&elapsed<1.6;
+ if(!showWake)display(card)
+}
+function notifyEditor(type){parent.postMessage({type},location.origin)}
+function connectPreview(){
+ byId('title').hidden=true;
+ window.addEventListener('message',e=>{
+   if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='card')return;
+   const card=e.data.card;
+   if(!card){mode='blank';byId('story').hidden=true;g.fillStyle='#101f24';g.fillRect(0,0,field.width,field.height);return}
+   if(mode!==card.scene||e.data.restart)stage(card.scene);
+   if(mode==='wake')elapsed=Math.max(elapsed,2);
+   byId('skip').hidden=true;
+   display(card)
+ });
+ notifyEditor('ready')
 }
 function startStory(replay=false){
  save(profileKey,{name:hero.name,d:hero.design});
  if(!replay&&lastChapter==='park')return enterPark();
- if(!replay&&lastChapter==='coast')return stage('coast');
- tell(0)
+ if(!replay&&lastChapter==='coast')return playAct('victory');
+ playAct('intro')
 }
 function enterPark(){
  x=Park.spawn.x;y=Park.spawn.y;cameraX=x;cameraY=y;time=0;clip='Sit';idle=0;blend=1;
  stage('park')
 }
-byId('line').onclick=()=>mode==='wake'?enterPark():tell(page+1);
-byId('skip').onclick=()=>mode==='coast'?stage('wake'):lesson();
+byId('line').onclick=()=>preview?notifyEditor('advance'):tell(page+1);
+byId('skip').onclick=()=>mode==='coast'?playAct('wake'):finishAct();
 byId('begin').onclick=()=>startStory();
 byId('replay').onclick=()=>startStory(true);
 byId('ledger').onclick=()=>openCamp('camp');
@@ -194,11 +223,7 @@ function coastScene(w,h,t){
  g.restore();
  if(wake){
    veil(1-smooth(t/1.8),'#fff6cb');
-   if(t>1.6){
-     byId('chapter').textContent='The coastal park';
-     byId('text').textContent='Your paws are steady again. The old shelters are empty. Someone could live here.';
-     byId('line').hidden=false
-   }
+   if(showWake&&t>1.6){showWake=false;display(pages[page])}
  }else{
    const edge=g.createRadialGradient(w*.5,h*.55,0,w*.5,h*.55,Math.hypot(w,h)*.55);
    edge.addColorStop(0,'transparent');edge.addColorStop(1,'rgba(16,3,10,'+(.42+progress*.53)+')');
@@ -221,7 +246,7 @@ function lightScene(w,h,t){
    g.fillRect(Math.floor(cx+Math.cos(angle)*r),Math.floor(cy+Math.sin(angle)*r),1,1)
  }
  g.globalAlpha=1;veil(smooth((t-5.5)/2.1),'#fff6cb');
- if(t>8.05)stage('wake')
+ if(t>8.05)playAct('wake')
 }
 const keys=new Set();
 let padBounds,pointer=null,stickX=0,stickY=0;
@@ -260,7 +285,7 @@ window.addEventListener('keydown',e=>{
  if(e.target!==document.body&&e.target!==action&&e.code!=='KeyE')return;
  e.preventDefault();if(e.repeat)return;
  if(mode==='park')interact();
- else if(mode==='title')byId('begin').click();
+ else if(mode==='title'&&!preview)byId('begin').click();
  else if(!byId('line').hidden)byId('line').click()
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
@@ -450,7 +475,7 @@ function frame(now){
    else if(mode==='title'||mode==='sky')skyScene(w,h,elapsed);
    else if(mode==='coast'||mode==='wake')coastScene(w,h,elapsed);
    else if(mode==='light')lightScene(w,h,elapsed);
-   else if(mode!=='battle')meadowScene(w,h,elapsed)
+   else if(mode!=='battle'&&mode!=='blank')meadowScene(w,h,elapsed)
  }
  requestAnimationFrame(frame)
 }
@@ -458,7 +483,12 @@ async function boot(){
  const res=await fetch('../freddie.glb');
  if(!res.ok)throw Error('Model not found');
  const buffer=await res.arrayBuffer();
- prepareActors(buffer);cat=Freddie(sprite,buffer);cat.update(hero.design);startRenderer(buffer);
+ prepareActors(buffer);cat=Freddie(sprite,buffer);cat.update(hero.design);
+ if(preview){
+   resize();new ResizeObserver(resize).observe(field);
+   mode='blank';connectPreview();requestAnimationFrame(frame);return
+ }
+ startRenderer(buffer);
  camp=createCamp({root:byId('camp'),hero,battle,refresh});refresh();
  byId('heroName').textContent=hero.name;
  byId('begin').textContent=lastChapter?'Continue':'Begin';

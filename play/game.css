@@ -69,3 +69,13 @@ h1{font-size:clamp(44px,11.5vmin,90px);letter-spacing:.1em;line-height:1;margin:
 #guide p,#latin{font-size:16px;line-height:1.35}
 #latin{color:#9edcc2}
 #guide footer{display:flex;justify-content:space-between}
+#portrait{position:absolute;bottom:100%;left:0;width:min(100px,20vh);height:auto}
+#chapter:empty{display:none}
+#chapter,#text{overflow-wrap:anywhere}
+#text{display:block;white-space:pre-wrap;max-height:42dvh;overflow:auto;touch-action:pan-y}
+@media(max-height:420px){
+ #world #line{font-size:15px;padding:10px 14px 16px;line-height:1.2}
+ #chapter{font-size:12px;margin-bottom:4px}
+ #text{max-height:34dvh}
+}
+#world:has(#story:not([hidden])){touch-action:pan-y}
