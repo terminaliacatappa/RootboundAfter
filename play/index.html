@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101e2c">
+<title>Rootbound After</title>
+<link rel="preload" href="../grove-pixel.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="../type.css">
+<link rel="stylesheet" href="game.css">
+<link rel="stylesheet" href="../camp.css">
+<link rel="stylesheet" href="../battle.css">
+</head>
+<body>
+<main id="world">
+ <canvas id="field" aria-label="Rootbound After"></canvas>
+ <div id="title">
+  <div class="wordmark"><span>Rootbound</span><h1>After</h1></div>
+  <div id="launch">
+   <button id="begin" class="box gold" disabled>Loading…</button>
+   <div class="links"><a href="../" id="edit">Create a cat</a><button id="replay" hidden>Replay opening</button></div>
+  </div>
+ </div>
+ <div id="story" hidden>
+  <button id="skip" class="box">Skip</button>
+  <button id="line" hidden><span id="chapter"></span><span id="text"></span><span class="next" aria-hidden="true">▼</span></button>
+ </div>
+ <div id="roam" hidden>
+  <div id="hud"><button id="profile" class="box"><canvas width="48" height="48" id="avatar"></canvas><span id="heroName"></span></button>
+  <button id="ledger" class="box">Camp</button></div>
+  <div id="tags"></div><div id="hint" class="box" hidden></div>
+  <a class="box" id="home" href="./">Title</a><div id="controls">
+<div id="pad" role="group" aria-label="Movement joystick"><svg viewBox="0 0 100 100"><path d="M44 12L50 5L56 12ZM44 88L50 95L56 88ZM12 44L5 50L12 56ZM88 44L95 50L88 56Z"/></svg><div id="knob"></div></div>
+<button id="interact"><svg viewBox="0 0 32 28"><ellipse cx="5" cy="11" rx="3" ry="4"/><ellipse cx="12" cy="5" rx="3" ry="4.5"/><ellipse cx="20" cy="5" rx="3" ry="4.5"/><ellipse cx="27" cy="11" rx="3" ry="4"/><path d="M7 20Q16 3 25 20Q29 29 18 26Q16 25 14 26Q3 29 7 20"/></svg><span id="verb">Interact</span></button>
+  </div>
+ </div>
+ <div id="error" class="box" hidden>Unable to load the clearing. <button onclick="location.reload()">Retry</button></div>
+</main>
+<dialog id="guide"><form method="dialog"><button aria-label="Close field guide">Close</button></form><h2>Coastal flora</h2><canvas id="specimen" width="300" height="210"></canvas><h3 id="common"></h3><div id="latin"></div><p id="traits"></p><footer><button id="previous">Back</button><button id="turn">Rotate</button><button id="forward">Next</button></footer></dialog>
+<div id="camp" hidden></div><div id="battle" hidden></div>
+<script src="../model.js"></script>
+<script src="../cast.js"></script>
+<script src="../ketapang.js"></script>
+<script src="../shore.js"></script>
+<script src="../estate.js"></script>
+<script src="../park.js"></script>
+<script src="../battle.js"></script>
+<script src="../camp.js"></script>
+<script src="game.js"></script>
+</body></html>

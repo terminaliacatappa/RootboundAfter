@@ -1,0 +1,434 @@
+/* Rootbound After: the park ledger and a five-stop expedition. */
+(()=>{
+'use strict';
+const park=window.Park.image;
+const KEY='rootboundAfter.camp.v1';
+const homes={
+ cat:{name:'Cat shelter',beds:2,price:{wood:5,fibre:4,shell:1}},
+ pigeon:{name:'Pigeon roost',beds:1,price:{wood:3,fibre:2}},
+ otter:{name:'Otter holt',beds:1,price:{wood:2,fibre:3}}
+};
+const materials={seed:'Seeds',wood:'Wood',fibre:'Fibre',shell:'Shells'};
+const gear={
+ claw:{name:'Shell claw',price:{wood:2,fibre:2,shell:1},effect:{attack:3},tip:'+3 attack'},
+ bark:{name:'Bark guard',price:{wood:3,fibre:1},effect:{defense:1},tip:'+1 defence'},
+ charm:{name:'Tide charm',price:{fibre:4,shell:2},effect:{speed:4},tip:'+4 speed'},
+ vest:{name:'Woven vest',price:{wood:3,fibre:4,shell:1},effect:{maxHp:12},tip:'+12 health'},
+ scarf:{name:'Coral scarf',price:{fibre:2},color:'#ed6149'},
+ flower:{name:'Golden bloom',price:{seed:2,fibre:1},color:'#ffcd42'},
+ bandana:{name:'Sea bandana',price:{shell:1,fibre:3},color:'#48d5cb'}
+};
+const guests={
+ kaya:['Kaya','cat',[34,10,2,15],'Calico','#fff0cc','#322632','#ea782c','Round'],
+ pip:['Pip','cat',[29,11,1,17],'Tuxedo','#312b39','#fff3da','#aaaaae','Kitten'],
+ kopi:['Kopi','cat',[40,9,3,12],'Colourpoint','#f2dcb6','#584143','#885f51','Broad'],
+ sage:['Sage','cat',[33,11,2,14],'Marbled','#a2a6b0','#414253','#edeacd','Lynx'],
+ guava:['Guava','pigeon',[25,8,1,18]],
+ fern:['Fern','pigeon',[28,8,1,17]],
+ kelp:['Kelp','otter',[40,9,3,12]],
+ pebble:['Pebble','otter',[36,10,3,12]]
+};
+const craftDesign=([name,species,stats,style,coat,ink,accent,face])=>species!=='cat'?null:{
+ face,style,coat,ink,accent,eye:name==='Pip'?'#86cacc':'#e4bd40',mark:'#fff0cc',pattern:'Natural',
+ head:50,floof:name==='Sage'?72:44,build:name==='Kopi'?72:45,fur:50,ears:50,angle:50,paws:50,
+ tail:50,plume:50,curve:'Full',toes:'Soft',earType:'Pointed'
+};
+const enemyNames={mimosa:'Mimosa',pandan:'Pandan',fern:'Nest fern',pitcher:'Pitcher',banyan:'Banyan'};
+const pick=arr=>arr[Math.floor(Math.random()*arr.length)];
+const labels={camp:'Park ledger',roster:'Residents',homes:'Housing',craft:'Workshop',party:'Party',expedition:'Trailhead',unit:'Training',leave:'Return to camp',report:'Trail report'};
+const esc=v=>String(v).replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
+const pixels={
+ seed:['....GGG.','...GgG..','..GGG...','..YB....','.YYyB...','.YyyB...','..BB....'],
+ wood:['.....BB.','....BybB','...BybBB','..BybBB.','.BybBB..','BYYBB...','BYyB....','.BB.....'],
+ fibre:['.....G.g','..g.GgG.','..gGgG..','.gGgG...','.YYYB...','..GG....','.ggG....','g.G.g...'],
+ shell:['..www...','.wWpWw..','wWpWpWw.','wpWpWpw.','wpWpWpw.','.wpWpw..','..www...','..pWp...'],
+ star:['...y....','..yYy...','..yYy...','yyYYYyy.','.yYYYy..','..yYy...','..y.y...','..y.y...'],
+ paw:['..w.w...','..w.w...','w.....w.','w..w..w.','..www...','.wwwww..','.ww.ww..'],
+ home:['...y....','..yYy...','.yYYYy..','yYYYYYy.','.wBBBw..','.wBBBw..','.wwwww..'],
+ knife:['.....ww.','....wWw.','...wWw..','..wWw...','y.wW....','.yy.....','.Byy....','B..y....'],
+ trail:['......w.','.....w..','....w...','..www...','.w......','..www...','....ww..','..wwww..'],
+ pack:['..yyy...','.y...y..','yyyyyyy.','yBBBBBy.','yyyyyyy.','yBBYBBy.','yBBBBBy.','.yyyyy..']
+};
+const colors={G:'#589957',g:'#b9e683',B:'#784531',b:'#af7041',Y:'#ffdf82',y:'#e89c45',w:'#ffedcd',W:'#f8c09d',p:'#d27872'};
+const icons=Object.fromEntries(Object.entries(pixels).map(([id,rows])=>[id,
+ '<svg aria-hidden="true" class="cp-icon" viewBox="0 0 8 8" shape-rendering="crispEdges">'+
+ rows.map((row,y)=>row.split('').map((c,x)=>c==='.'?'':'<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+colors[c]+'"/>').join('')).join('')+'</svg>']));
+function blank(){return {level:1,equipment:null,cosmetic:null,items:[],job:null}}
+function initial(){return {wallet:{wood:3,fibre:3,seed:4,shell:0},homes:{cat:1,pigeon:0,otter:0},units:{hero:blank()},party:['hero'],run:null,count:0,wins:0,report:null}}
+function load(){
+ try{
+   const s=JSON.parse(localStorage.getItem(KEY));
+   if(s?.units?.hero&&Array.isArray(s.party)&&s.wallet&&s.homes)return s;
+ }catch{}
+ return initial()
+}
+window.createCamp=function({root,hero,battle,refresh=()=>{}}){
+ const s=load();
+ let section='camp',selected='hero',source='roster',message='',saving=true,dead=false,busy=false,timer;
+ root.classList.add('cp-overlay');root.hidden=true;
+ const unlocked=id=>!!s.units[id];
+ const away=id=>!!s.run?.party.some(u=>u.id===id);
+ const joined=id=>s.party.includes(id);
+ const species=id=>id==='hero'?'cat':guests[id][1];
+ const members=key=>Object.keys(guests).filter(id=>species(id)===key);
+ const filled=key=>members(key).filter(unlocked).length;
+ const capacity=key=>s.homes[key]*homes[key].beds;
+ const can=price=>Object.entries(price).every(([k,n])=>s.wallet[k]>=n);
+ const add=(to,qty)=>Object.entries(qty).forEach(([k,n])=>to[k]=(to[k]||0)+n);
+ function pay(price){if(!can(price))return false;for(const k in price)s.wallet[k]-=price[k];return true}
+ function unit(id){
+   const isHero=id==='hero',info=guests[id],data=s.units[id]||blank(),l=data.level-1;
+   const [hp,atk,def,spd]=isHero?[36,10,2,14]:info[2];
+   const u={id,name:isHero?hero.name:info[0],species:species(id),design:isHero?hero.design:craftDesign(info),level:data.level,
+     maxHp:hp+l*4,attack:atk+l,defense:def+Math.floor(l/3),speed:spd+Math.floor(l/2),equipment:data.equipment,
+     cosmetic:data.cosmetic?{kind:data.cosmetic,color:gear[data.cosmetic].color}:null,job:data.job};
+   if(data.equipment)add(u,gear[data.equipment].effect);
+   u.hp=u.maxHp;
+   return u
+ }
+ function save(){
+   try{localStorage.setItem(KEY,JSON.stringify(s));saving=true}catch{saving=false}
+   refresh()
+ }
+ function close(){
+   root.hidden=true;clearInterval(timer);message='';refresh()
+ }
+ function open(key='camp'){
+   if(busy||dead)return;
+   section=homes[key]||labels[key]?key:'camp';message='';
+   if(section==='expedition'&&s.report)section='report';
+   if(section==='expedition'&&s.run?.pending){s.run.pending=false;message='Interrupted battle. Try this encounter again.'}
+   root.hidden=false;display();
+   clearInterval(timer);
+   timer=setInterval(()=>{
+     if(root.hidden||dead){clearInterval(timer);return}
+     let ready=false;
+     root.querySelectorAll('[data-clock]').forEach(el=>{
+       const job=s.units[el.dataset.clock]?.job;
+       if(job){el.textContent=wait(job);if(Date.now()>=job.ends)ready=true}
+     });
+     if(ready)display(true)
+   },1000)
+ }
+ function wait(job){return Math.max(0,Math.ceil((job.ends-Date.now())/1000))+'s'}
+ function btn(act,text,disabled=false,style=''){return '<button type="button" class="cp-btn '+style+'" data-cp="'+act+'"'+(disabled?' disabled':'')+'>'+text+'</button>'}
+ function cost(price,check=true){return '<span class="cp-price">'+Object.entries(price).filter(([,n])=>n>0).map(([k,n])=>'<span title="'+materials[k]+'" aria-label="'+n+' '+materials[k]+'" class="'+(check&&s.wallet[k]<n?'cp-low':'')+'">'+icons[k]+n+'</span>').join('')+'</span>'}
+ function portrait(id){return '<canvas class="cp-portrait" width="76" height="72" data-unit="'+id+'" aria-label="'+esc(unit(id).name)+'"></canvas>'}
+ function heading(text){return '<div class="cp-label">'+text+'</div>'}
+ function note(text){return '<div class="cp-note">'+text+'</div>'}
+ function title(id){return '<strong>'+esc(unit(id).name)+'</strong>'}
+ function card(left,right='',style=''){return '<div class="cp-card '+style+'"><div class="cp-main">'+left+'</div>'+right+'</div>'}
+ function row(id,sub,control){return card(portrait(id)+'<div>'+title(id)+note(sub)+'</div>',control)}
+ function stat(u){return '<div class="cp-stat">'+[['HP',u.maxHp],['ATK',u.attack],['DEF',u.defense],['SPD',u.speed]].map(([label,n])=>'<span>'+label+'<b>'+n+'</b></span>').join('')+'</div>'}
+ function status(id){
+   const u=unit(id),job=u.job;
+   if(job)return Date.now()>=job.ends?'Ready to collect':materials[job.resource]+' · <span data-clock="'+id+'">'+wait(job)+'</span>';
+   return 'Lv '+u.level+' · '+(away(id)?'On trail':joined(id)?'In party':'At camp')
+ }
+ function miniParty(team){
+   return '<div class="cp-team">'+Array.from({length:4},(_,i)=>{
+     const u=team[i];if(!u)return '<div class="cp-empty">+</div>';
+     return '<div>'+portrait(u.id)+'<strong>'+esc(u.name)+'</strong><meter min="0" max="'+u.maxHp+'" value="'+u.hp+'"></meter><span>'+u.hp+' / '+u.maxHp+'</span></div>'
+   }).join('')+'</div>'
+ }
+ function stepPrice(key){
+   if(s.homes[key]===0)return homes[key].price;
+   return key==='cat'?homes.cat.price:{wood:5,fibre:5,shell:2}
+ }
+ function trainCost(id){const lv=s.units[id].level;return {seed:lv+1,shell:lv-1}}
+ function viewHome(key){
+   const lodge=homes[key],level=s.homes[key],beds=capacity(key),full=filled(key)>=beds,price=stepPrice(key);
+   return panel(key,lodge.name,level?'Level '+level+'   •   '+filled(key)+' / '+beds+' beds':'Unbuilt')+
+    (level<2?card('<div>'+(level?'Expand':'Build')+' for '+lodge.beds+' more bed'+(lodge.beds>1?'s':'')+'<br>'+cost(price)+'</div>',btn('build:'+key,level?'Expand':'Build',!can(price),'cp-gold')):'')+
+    heading(({cat:'Cats',pigeon:'Pink-necked green pigeons',otter:'Otters'})[key])+members(key).map(id=>{
+      const u=unit(id),price={seed:key==='cat'?1:2};
+      return unlocked(id)?row(id,status(id),btn('unit:'+id,'Manage')):row(id,'HP '+u.maxHp+' · ATK '+u.attack+'<br>DEF '+u.defense+' · SPD '+u.speed,full?btn('','No bed',true):btn('invite:'+id,'Invite '+cost(price),!can(price),'cp-gold'))
+    }).join('')+note(s.run?'New residents wait at camp during an expedition.':'New residents join your party if a slot is open.')
+ }
+ function panel(icon,title,sub){
+   return '<div class="cp-hero"><canvas data-scene="'+icon+'" width="304" height="72" aria-hidden="true"></canvas><div><strong>'+title+'</strong>'+note(sub)+'</div></div>'
+ }
+ function campsites(){
+   return Object.keys(homes).map(key=>card(icons.home+'<div><strong>'+homes[key].name+'</strong>'+note((s.homes[key]?'Lv '+s.homes[key]+' · '+filled(key)+' / '+capacity(key)+' beds':'Unbuilt'))+'</div>',btn('go:'+key,s.homes[key]?'Visit':'Plan'))).join('')
+ }
+ function gathering(){
+   const jobs=Object.keys(s.units).filter(id=>s.units[id].job);
+   if(!jobs.length)return '';
+   const ready=jobs.filter(id=>s.units[id].job.ends<=Date.now());
+   const first=jobs.reduce((a,b)=>s.units[a].job.ends<s.units[b].job.ends?a:b);
+   return card('<div><strong>Gathering</strong>'+note(ready.length?ready.length+' ready to collect':'Next return in <span data-clock="'+first+'">'+wait(s.units[first].job)+'</span>')+'</div>',
+    ready.length?btn('collectall','Collect all',false,'cp-gold'):btn('go:roster','Residents'))
+ }
+ function overview(){
+   const n=Object.keys(s.units).length-1;
+   return panel('homes','Coastal park',n+' resident'+(n===1?'':'s')+' · '+s.wins+' trail'+(s.wins===1?'':'s')+' cleared')+gathering()+
+    (Object.keys(s.units).length===1?card('<div><strong>Invite a companion</strong>'+note('Two beds are ready at the cat shelter.')+'</div>',btn('go:cat','Invite',false,'cp-gold')):'')+
+    [['homes','home','Build homes and invite residents'],['roster','paw','Train or gather supplies'],['party','star',s.party.length+' of 4 on the team'],['craft','knife','Make gear and accessories'],['expedition','trail',s.run?'Continue your expedition':'Find shells on the coast']].map(([k,icon,tip])=>btn('go:'+k,icons[icon]+'<span>'+labels[k]+note(tip)+'</span><b>▸</b>',false,'cp-link')).join('')
+ }
+ function viewUnit(id){
+   const data=s.units[id],u=unit(id),price=trainCost(id),job=data.job;
+   let out=row(id,status(id),btn('craft:'+id,'Gear'))+stat(u);
+   if(away(id))return out+note('Finish this expedition before changing your team.')+btn('go:expedition','Continue on the trail',false,'cp-wide cp-gold');
+   if(job)return out+heading('Gathering')+row(id,status(id),btn('collect:'+id,'Collect '+cost({[job.resource]:2},false),job.ends>Date.now(),'cp-gold'));
+   out+=heading('Training')+(u.level>=5?note('Maximum level reached.'):card('<div>+4 HP · +1 ATK'+(u.level%2===0?' · +1 SPD':'')+(u.level%3===0?' · +1 DEF':'')+'<br>'+cost(price)+'</div>',btn('train:'+id,'Train',!can(price),'cp-gold')));
+   if(id==='hero')return out;
+   return out+heading('Gather supplies')+note('A job takes one minute.'+(joined(id)?' Assigning a job removes this resident from the party.':''))+
+    '<div class="cp-jobs">'+['wood','fibre','seed'].map(k=>btn('job:'+id+':'+k,icons[k]+' 2 '+materials[k])).join('')+'</div>'
+ }
+ function viewCraft(){
+   const d=s.units[selected],locked=away(selected);
+   return '<div class="cp-pick">'+Object.keys(s.units).map(id=>btn('craft:'+id,portrait(id)+'<span>'+esc(unit(id).name)+'</span>',false,selected===id?'cp-active':'')).join('')+'</div>'+
+    stat(unit(selected))+note(locked?'Finish the expedition to change gear.':'Crafting equips the item. Each resident keeps one gear slot and one accessory slot.')+
+    Object.keys(gear).map(k=>{
+      const item=gear[k],has=d.items.includes(k),wearing=d[item.color?'cosmetic':'equipment']===k;
+      return (k==='claw'?heading('Gear'):k==='scarf'?heading('Accessories'):'')+
+       card((item.color?'<i style="--dye:'+item.color+'"></i>':icons.knife)+'<div>'+item.name+(item.tip?note(item.tip):'')+(has?'':cost(item.price))+'</div>',btn('item:'+k,wearing?'Remove':has?'Equip':'Craft',locked||!has&&!can(item.price),wearing?'':has?'cp-gold':''))
+    }).join('')
+ }
+ function showParty(){
+   return miniParty(s.run?.party||s.party.map(unit))+
+    (s.run?btn('go:expedition','Resume expedition',false,'cp-wide cp-gold'):heading('Choose up to three companions')+
+    Object.keys(s.units).slice(1).map(id=>row(id,status(id),s.units[id].job?btn('unit:'+id,'Job'):btn('party:'+id,joined(id)?'Remove':'Add',!joined(id)&&s.party.length>=4,joined(id)?'':'cp-gold'))).join('')+
+    btn('go:homes','Find companions',false,'cp-wide')+btn('go:expedition','To the trailhead',false,'cp-wide cp-gold'))
+ }
+ // The entire fork is rolled once, before combat starts. Reopening the trail
+ // restores the same choices, party health, bonuses and unbanked rewards.
+ function itinerary(n){
+   const m=pick(['wood','fibre']),other=m==='wood'?'fibre':'wood';
+   const guard=pick(['mimosa','pandan']);
+   const easy=n===1?[guard]:n===2?['mimosa','pandan']:['mimosa',guard,'fern'];
+   const hard=n===1?['pitcher']:n===2?['pitcher','fern']:['pitcher','mimosa','pandan'];
+   const boss=n>3?['banyan','mimosa']:['banyan'];
+   const pool=[
+     {name:'Driftwood pile',loot:{wood:5,seed:2,shell:1}},
+     {name:'Weaver’s hollow',loot:{fibre:5,seed:2,shell:1}},
+     {name:'Sandbar',loot:{shell:2,seed:2}}
+   ];
+   const find=pick(pool);
+   return [
+     [{name:'Old footpath',enemies:n===1?['mimosa']:['mimosa',guard],loot:{seed:3,[m]:2,shell:1}},
+      {name:'Sea wall',enemies:n===1?['pandan']:['pandan','mimosa'],loot:{seed:2,[other]:3,shell:1}}],
+     [find,{name:'Wild figs',heal:.35,boost:'speed',amount:2,loot:{seed:2,shell:1}}],
+     [{name:'Tidal creek',enemies:easy,loot:{[other]:3,seed:3,shell:1}},
+      {name:'Flooded arcade',enemies:hard,loot:{[m]:3,seed:3,shell:2}}],
+     [{name:'Freshwater spring',heal:1,loot:{fibre:1}},
+      {name:'Salt garden',heal:.30,boost:pick(['attack','defense']),amount:2,loot:{shell:1}}],
+     [{name:'Banyan court',enemies:boss,loot:{wood:3,fibre:3,seed:5,shell:3}}]
+   ]
+ }
+ function routeBar(r){
+   return '<div class="cp-route" aria-label="Stop '+(r.step+1)+' of 5">'+r.stops.map((fork,i)=>{
+     const icon=i===4?'star':fork[0].enemies?'knife':i===1?'pack':'seed';
+     return '<span class="'+(i===r.step?'cp-now':i<r.step?'cp-done':'')+'">'+icons[icon]+'</span>'
+   }).join('')+'</div>'
+ }
+ function effect(o){
+   if(o.enemies)return o.enemies.map(k=>enemyNames[k]).join(' + ');
+   return (o.heal?'Recover '+Math.round(100*o.heal)+'% HP':'Gather supplies')+
+     (o.boost?' · +'+o.amount+' '+({attack:'ATK',defense:'DEF',speed:'SPD'})[o.boost]+' this run':'')
+ }
+ function travel(){
+   const r=s.run;
+   if(!r)return panel('coast','The salt trail','Five stops · three battles')+
+     heading('Travelling party')+miniParty(s.party.map(unit))+
+     btn('go:party','Edit party',false,'cp-wide')+
+     note('Choose a route at each fork. Health carries between battles. Rest to revive fallen companions.')+
+     note('Clear the trail for the whole pack. Retreat keeps half of each material. Defeat keeps a quarter, rounded down.')+
+     (s.party.length<3?card('<div>Bring three or more for the banyan.</div>',btn('go:cat','Invite')):'')+
+     btn('depart','Set out',false,'cp-wide cp-gold');
+   const fork=r.stops[r.step];
+   return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
+     routeBar(r)+miniParty(r.party)+
+     '<div class="cp-pack">'+icons.pack+' Pack '+(Object.keys(r.bag).length?cost(r.bag,false):'empty')+'</div>'+
+     (r.bonus.length?note(r.bonus.join(' · ')):'')+
+     heading(fork.length===1?'Last crossing':'Choose a route')+
+     fork.map((o,i)=>card('<div><strong>'+o.name+'</strong>'+note(effect(o))+cost(o.loot,false)+'</div>',btn('route:'+r.step+':'+i,o.enemies?'Battle':'Visit',false,'cp-gold'))).join('')+
+     btn('go:leave','Retreat',false,'cp-wide')
+ }
+ function reward(factor){
+   return Object.fromEntries(Object.entries(s.run.bag).map(([k,n])=>[k,Math.floor(n*factor)]).filter(([,n])=>n))
+ }
+ function received(loot){return Object.keys(loot).length?cost(loot,false):'Nothing'}
+ function finish(result){
+   const r=s.run,win=result==='Clear',loot=reward(win?1:(result==='Retreat'?0.5:0.25));
+   add(s.wallet,loot);
+   if(win)s.wins++;
+   s.report={result,loot,steps:r.step};s.run=null;section='report';
+ }
+ function advance(route){
+   const r=s.run;
+   add(r.bag,route.loot);
+   for(const u of r.party){
+     if(route.heal)u.hp=Math.min(u.maxHp,u.hp+Math.ceil(u.maxHp*route.heal));
+     if(route.boost)u[route.boost]+=route.amount
+   }
+   if(route.boost)r.bonus.push('+'+route.amount+' '+route.boost);
+   r.step++;r.pending=false;
+   if(r.step===r.stops.length)finish('Clear');
+   else section='expedition'
+ }
+ function fight(route){
+   const r=s.run;
+   busy=true;r.pending=true;
+   root.hidden=true;clearInterval(timer);save();
+   function resolve({won,party}){
+     if(dead||!busy||s.run!==r)return;
+     busy=false;
+     if(!won)finish('Defeat');
+     else{
+       for(const u of r.party){
+         const v=party.find(member=>member.id===u.id);
+         if(v)u.hp=Math.min(u.maxHp,Math.max(0,v.hp))
+       }
+       advance(route)
+     }
+     save();open('expedition')
+   }
+   try{
+     battle({party:r.party.filter(u=>u.hp>0).map(u=>({...u})),enemies:route.enemies.slice(),onEnd:resolve})
+   }catch(e){
+     busy=false;r.pending=false;save();open('expedition');
+     message='Battle unavailable. This route is still open.';display();console.error(e)
+   }
+ }
+ function view(){
+   if(homes[section])return viewHome(section);
+   switch(section){
+     case 'unit':return viewUnit(selected);
+     case 'party':return showParty();
+     case 'craft':return viewCraft();
+     case 'homes':return panel('homes','Park housing','A home for each species')+campsites();
+     case 'roster':return Object.keys(s.units).map(id=>row(id,status(id),btn('unit:'+id,'Manage'))).join('')+btn('go:homes','Invite a resident',false,'cp-wide');
+     case 'expedition':return travel();
+     case 'leave':return panel('coast','Leave the trail?','This run will end.')+heading('Supplies kept')+
+       card(received(reward(.5)))+note('The party returns in full health. To pause instead, close the ledger.')+
+       btn('go:expedition','Stay on trail',false,'cp-wide cp-gold')+btn('retreat','End run',false,'cp-wide');
+     case 'report':{
+       const r=s.report;
+       return panel('coast',r.result==='Clear'?'Trail cleared':r.result,r.steps+' / 5 stops cleared')+
+        heading('Added to park stores')+card(received(r.loot))+
+        note('Everyone has returned to camp in full health.')+
+        btn('go:camp','Park ledger',false,'cp-wide cp-gold')+btn('again','Prepare another run',false,'cp-wide')
+     }
+     default:return overview()
+   }
+ }
+ function click(e){
+   const target=e.target.closest('[data-cp]');
+   if(dead||busy||root.hidden||!target||!root.contains(target)||target.disabled)return;
+   const [act,a,b]=target.dataset.cp.split(':');
+   const was=section;message='';
+   if(act==='close'){if(section==='report'){s.report=null;save()}return close()}
+   if(act==='back'){
+     section=section==='unit'?source:homes[section]?'homes':section==='leave'?'expedition':'camp';
+   }else if(act==='go'){
+     if(a==='expedition'&&s.report)section='report';else section=a
+   }else if(act==='unit'&&unlocked(a)){source=section;selected=a;section='unit'}
+   else if(act==='craft'&&unlocked(a)){selected=a;section='craft'}
+   else if(act==='build'&&s.homes[a]<2&&pay(stepPrice(a))){s.homes[a]++;message='More beds are ready.'}
+   else if(act==='invite'&&!unlocked(a)&&filled(species(a))<capacity(species(a))&&pay({seed:species(a)==='cat'?1:2})){
+     s.units[a]=blank();
+     if(!s.run&&s.party.length<4)s.party.push(a);
+     message=guests[a][0]+' joined '+(joined(a)?'your party.':'the park.')
+   }else if(act==='party'&&!s.run&&a!=='hero'&&unlocked(a)&&!s.units[a].job){
+     if(joined(a))s.party=s.party.filter(id=>id!==a);
+     else if(s.party.length<4)s.party.push(a)
+   }else if(act==='train'&&!away(a)&&!s.units[a].job&&s.units[a].level<5&&pay(trainCost(a))){
+     s.units[a].level++;message='Reached level '+s.units[a].level+'.'
+   }else if(act==='job'&&a!=='hero'&&!away(a)&&!s.units[a].job&&['wood','fibre','seed'].includes(b)){
+     s.units[a].job={resource:b,ends:Date.now()+60000};
+     s.party=s.party.filter(id=>id!==a);message='Gathering '+materials[b].toLowerCase()+'.'
+   }else if(act==='collect'&&s.units[a].job?.ends<=Date.now()){
+     const k=s.units[a].job.resource;s.units[a].job=null;s.wallet[k]+=2;message='Collected 2 '+materials[k].toLowerCase()+'.'
+   }else if(act==='collectall'){
+     const collected={};
+     for(const data of Object.values(s.units)){
+       if(data.job&&data.job.ends<=Date.now()){
+         add(collected,{[data.job.resource]:2});
+         data.job=null
+       }
+     }
+     add(s.wallet,collected);
+     message='Collected '+Object.entries(collected).map(([key,n])=>n+' '+materials[key].toLowerCase()).join(', ')+'.'
+   }else if(act==='item'&&!away(selected)){
+     const item=gear[a],data=s.units[selected],slot=item.color?'cosmetic':'equipment';
+     if(!data.items.includes(a)){
+       if(!pay(item.price))return;
+       data.items.push(a)
+     }
+     data[slot]=data[slot]===a?null:a;message=item.name+(data[slot]?' equipped.':' removed.')
+   }else if(act==='depart'&&!s.run){
+     s.report=null;s.count++;
+     s.run={step:0,stops:itinerary(s.party.length),party:s.party.map(unit),bag:{},bonus:[],pending:false}
+   }else if(act==='route'&&s.run&&s.run.step===+a){
+     const o=s.run.stops[+a][+b];
+     if(o.enemies)return fight(o);
+     advance(o)
+   }else if(act==='retreat'&&s.run)finish('Retreat');
+   else if(act==='again'){s.report=null;section='expedition'}
+   else return;
+   if(was==='report'&&section!=='report')s.report=null;
+   save();display(was===section&&act!=='depart'&&act!=='route')
+ }
+ function display(keep=false){
+   if(dead||root.hidden)return;
+   const top=keep?root.querySelector('.cp-body')?.scrollTop||0:0;
+   const left=keep?root.querySelector('.cp-pick')?.scrollLeft||0:0;
+   const page=section==='camp';
+   const wallet=Object.entries(materials).map(([k,n])=>'<div>'+icons[k]+'<span>'+n+'<b>'+s.wallet[k]+'</b></span></div>').join('');
+   root.innerHTML='<div class="cp-book" role="dialog" aria-modal="true" aria-label="Park ledger">'+
+     '<div class="cp-top">'+(page?icons.home:btn('back','<span aria-label="Back">←</span>'))+'<strong>'+esc(labels[section]||homes[section].name)+'</strong>'+btn('close','Close')+'</div>'+
+     '<div class="cp-store" aria-label="Park supplies">'+wallet+'</div>'+
+     (!saving||message?'<div class="cp-alert" role="status">'+esc(!saving?'Save unavailable. Keep this tab open.':message)+'</div>':'')+
+     '<div class="cp-body" tabindex="0">'+view()+'</div></div>';
+   const body=root.querySelector('.cp-body'),strip=root.querySelector('.cp-pick');
+   if(body)body.scrollTop=top;
+   if(strip){
+     strip.scrollLeft=left;
+     const active=strip.querySelector('.cp-active');
+     if(active&&(active.offsetLeft<left||active.offsetLeft+active.offsetWidth>left+strip.clientWidth))
+       strip.scrollLeft=Math.max(0,active.offsetLeft-24)
+   }
+   root.querySelectorAll('canvas[data-unit]').forEach(canvas=>{
+     const ctx=canvas.getContext('2d'),u=unit(canvas.dataset.unit);
+     ctx.imageSmoothingEnabled=false;
+     window.drawHero(ctx,u,38,63,51,'Sit',0,1)
+   });
+   root.querySelectorAll('canvas[data-scene]').forEach(canvas=>{
+     function paint(){
+       if(!canvas.isConnected||dead)return;
+       const key=canvas.dataset.scene;
+       const c=canvas.getContext('2d');c.imageSmoothingEnabled=false;
+       c.fillStyle='#2a5546';c.fillRect(0,0,304,72);
+       if(park.width){
+         const [x,y]=({coast:[196,128],homes:[0,119],cat:[24,130],pigeon:[45,6],otter:[196,152]})[key]||[100,110];
+         c.drawImage(park,x,y,304,72,0,0,304,72)
+       }
+       if(homes[key]){
+         const id=members(key).find(unlocked)||members(key)[0];
+         window.drawHero(c,unit(id),254,68,52,'Sit',0,-1)
+       }
+     }
+     paint()
+   })
+ }
+ function back(e){
+   if(dead||root.hidden||e.key!=='Escape')return;
+   e.preventDefault();e.stopPropagation();
+   const target=root.querySelector('[data-cp="back"]');
+   if(target)target.click();else close()
+ }
+ root.addEventListener('click',click);window.addEventListener('keydown',back,true);
+ return {
+   open,close,
+   getHero:()=>unit('hero'),
+   getResidents:()=>Object.keys(s.units).filter(k=>k!=='hero').map(unit),
+   getHomes:()=>({...s.homes}),
+   hasRun:()=>!!s.run,
+   destroy(){
+     dead=true;clearInterval(timer);root.removeEventListener('click',click);window.removeEventListener('keydown',back,true);
+     root.hidden=true;root.replaceChildren()
+   }
+ }
+}
+})();

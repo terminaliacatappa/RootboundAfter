@@ -99,10 +99,10 @@ const grove=new Image();grove.onload=()=>{
 };grove.src='grove.png';
 
 // Keep the current design when returning from the field, without changing saved cats.
-$('#walk').onclick=()=>{
+$('#sandbox').onclick=$('#walk').onclick=()=>{
  try{sessionStorage.setItem('walkCat',JSON.stringify({d,name:$('#name').value.trim()||'Freddie'}))}catch{}
 };
 try{
- const selected=JSON.parse(sessionStorage.getItem('walkCat'));
+ const selected=JSON.parse(sessionStorage.getItem('walkCat')||localStorage.getItem('rootboundAfter.profile.v1'));
  if(selected?.d){d={...base,...selected.d};$('#name').value=selected.name;render();update()}
 }catch{}

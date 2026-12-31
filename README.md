@@ -1,6 +1,18 @@
 # RootboundAfter
 
-A prototype cat character creator for the sequel to Rootbound. Design a cat, rotate the preview, and try seven animations. Save designs in the current browser or export transparent PNGs.
+A mobile-first, single-player prototype of the Rootbound sequel. Design a cat, rotate the preview, and try seven animations. Save designs in the current browser or export transparent PNGs.
+
+## Play
+
+Choose Play in the creator, or [begin with Freddie](play/). Tap the story panel to advance. The opening battle teaches targeting, focus and guarding. Speed determines how often each actor takes a turn.
+
+Explore the park with the stick and paw button. Tap Flora at the Ketapang to inspect the rotating model and nearby species. Use Camp to invite companions, build shelters, train, gather resources or craft equipment and accessories. Select a party of up to four and visit the Trailhead to start a five-stop expedition. Progress is stored in this browser. Replay opening preserves the camp.
+
+## Art direction
+
+Use identifiable Singapore plants suited to each habitat. Check branching, foliage, roots, fruit and growth habit against local botanical references before adding a species. Keep the established Rootbound and Catappa silhouette for The Ketapang. The game renders the tree from geometry in `ketapang.js`. The park, shore and estate use code-drawn pixel scenery.
+
+Local references from NParks include [Ketapang](https://biodiversitysg.nparks.gov.sg/our-biodiversity/flowering-plants/trees/ketapang-/), [Mengkuang laut](https://www.nparks.gov.sg/florafaunaweb/flora/5/2/5242), [sea lettuce](https://www.nparks.gov.sg/florafaunaweb/flora/2/4/2431) and [tapak kuda](https://www.nparks.gov.sg/florafaunaweb/flora/1/4/1431).
 
 ## Movement and dialogue test
 
