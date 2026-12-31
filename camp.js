@@ -19,6 +19,7 @@ const gear={
  bandana:{name:'Sea bandana',price:{shell:1,fibre:3},color:'#48d5cb'}
 };
 const guests={
+ visitor:['Bird','bird',[25,8,1,18]],
  kaya:['Kaya','cat',[34,10,2,15],'Calico','#fff0cc','#322632','#ea782c','Round'],
  pip:['Pip','cat',[29,11,1,17],'Tuxedo','#312b39','#fff3da','#aaaaae','Kitten'],
  kopi:['Kopi','cat',[40,9,3,12],'Colourpoint','#f2dcb6','#584143','#885f51','Broad'],
@@ -70,6 +71,10 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
  const away=id=>!!s.run?.party.some(u=>u.id===id);
  const joined=id=>s.party.includes(id);
  const species=id=>id==='hero'?'cat':guests[id][1];
+ // Residents keep their jobs and belongings. An expedition already underway
+ // keeps its own party snapshot through the return to camp.
+ const eligible=id=>species(id)==='cat'||id==='visitor';
+ if(!s.run)s.party=s.party.filter(eligible);
  const members=key=>Object.keys(guests).filter(id=>species(id)===key);
  const filled=key=>members(key).filter(unlocked).length;
  const capacity=key=>s.homes[key]*homes[key].beds;
@@ -82,6 +87,7 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
    const u={id,name:isHero?hero.name:info[0],species:species(id),design:isHero?hero.design:craftDesign(info),level:data.level,
      maxHp:hp+l*4,attack:atk+l,defense:def+Math.floor(l/3),speed:spd+Math.floor(l/2),equipment:data.equipment,
      cosmetic:data.cosmetic?{kind:data.cosmetic,color:gear[data.cosmetic].color}:null,job:data.job};
+   if(id==='visitor'){u.plumage=data.plumage;u.name=data.name||'Bird'}
    if(data.equipment)add(u,gear[data.equipment].effect);
    u.hp=u.maxHp;
    return u
@@ -143,7 +149,7 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
     heading(({cat:'Cats',pigeon:'Pink-necked green pigeons',otter:'Otters'})[key])+members(key).map(id=>{
       const u=unit(id),price={seed:key==='cat'?1:2};
       return unlocked(id)?row(id,status(id),btn('unit:'+id,'Manage')):row(id,'HP '+u.maxHp+' · ATK '+u.attack+'<br>DEF '+u.defense+' · SPD '+u.speed,full?btn('','No bed',true):btn('invite:'+id,'Invite '+cost(price),!can(price),'cp-gold'))
-    }).join('')+note(s.run?'New residents wait at camp during an expedition.':'New residents join your party if a slot is open.')
+    }).join('')+note(key!=='cat'?'Park residents gather supplies and stay at camp.':s.run?'New residents wait at camp during an expedition.':'New residents join your party if a slot is open.')
  }
  function panel(icon,title,sub){
    return '<div class="cp-hero"><canvas data-scene="'+icon+'" width="304" height="72" aria-hidden="true"></canvas><div><strong>'+title+'</strong>'+note(sub)+'</div></div>'
@@ -188,8 +194,8 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
  function showParty(){
    return miniParty(s.run?.party||s.party.map(unit))+
     (s.run?btn('go:expedition','Resume expedition',false,'cp-wide cp-gold'):heading('Choose up to three companions')+
-    Object.keys(s.units).slice(1).map(id=>row(id,status(id),s.units[id].job?btn('unit:'+id,'Job'):btn('party:'+id,joined(id)?'Remove':'Add',!joined(id)&&s.party.length>=4,joined(id)?'':'cp-gold'))).join('')+
-    btn('go:homes','Find companions',false,'cp-wide')+btn('go:expedition','To the trailhead',false,'cp-wide cp-gold'))
+    Object.keys(s.units).filter(id=>id!=='hero'&&eligible(id)).map(id=>row(id,status(id),s.units[id].job?btn('unit:'+id,'Job'):btn('party:'+id,joined(id)?'Remove':'Add',!joined(id)&&s.party.length>=4,joined(id)?'':'cp-gold'))).join('')+
+    btn('go:cat','Find companions',false,'cp-wide')+btn('go:expedition','To the trailhead',false,'cp-wide cp-gold'))
  }
  // The entire fork is rolled once, before combat starts. Reopening the trail
  // restores the same choices, party health, bonuses and unbanked rewards.
@@ -253,7 +259,7 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
    const r=s.run,win=result==='Clear',loot=reward(win?1:(result==='Retreat'?0.5:0.25));
    add(s.wallet,loot);
    if(win)s.wins++;
-   s.report={result,loot,steps:r.step};s.run=null;section='report';
+   s.report={result,loot,steps:r.step};s.run=null;s.party=s.party.filter(eligible);section='report';
  }
  function advance(route){
    const r=s.run;
@@ -328,9 +334,9 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
    else if(act==='build'&&s.homes[a]<2&&pay(stepPrice(a))){s.homes[a]++;message='More beds are ready.'}
    else if(act==='invite'&&!unlocked(a)&&filled(species(a))<capacity(species(a))&&pay({seed:species(a)==='cat'?1:2})){
      s.units[a]=blank();
-     if(!s.run&&s.party.length<4)s.party.push(a);
+     if(eligible(a)&&!s.run&&s.party.length<4)s.party.push(a);
      message=guests[a][0]+' joined '+(joined(a)?'your party.':'the park.')
-   }else if(act==='party'&&!s.run&&a!=='hero'&&unlocked(a)&&!s.units[a].job){
+   }else if(act==='party'&&eligible(a)&&!s.run&&a!=='hero'&&unlocked(a)&&!s.units[a].job){
      if(joined(a))s.party=s.party.filter(id=>id!==a);
      else if(s.party.length<4)s.party.push(a)
    }else if(act==='train'&&!away(a)&&!s.units[a].job&&s.units[a].level<5&&pay(trainCost(a))){
@@ -421,6 +427,20 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
  root.addEventListener('click',click);window.addEventListener('keydown',back,true);
  return {
    open,close,
+   // Call before the story encounter. Recruitment can happen later.
+   async meetBird(){
+     if(!s.birdForm){s.birdForm=await BirdChoice.choose();save()}
+     return {id:'visitor',species:'bird',plumage:s.birdForm}
+   },
+   recruitBird(name='Bird'){
+     if(!s.birdForm)throw Error('Choose a bird before recruitment');
+     if(!unlocked('visitor')){
+       s.units.visitor={...blank(),name,plumage:s.birdForm};
+       if(!s.run&&s.party.length<4)s.party.push('visitor');
+       save()
+     }
+     return unit('visitor')
+   },
    getHero:()=>unit('hero'),
    getResidents:()=>Object.keys(s.units).filter(k=>k!=='hero').map(unit),
    getHomes:()=>({...s.homes}),

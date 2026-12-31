@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bird companion · Rootbound After</title>
+<link rel="stylesheet" href="../type.css">
+<link rel="stylesheet" href="choice.css">
+<style>
+*{box-sizing:border-box}body{background:#0c2025;margin:0;display:grid;min-height:100dvh;place-items:center;color:#f8eac9;text-align:center}
+body>canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated;opacity:.21;z-index:-1}
+main{width:min(94vw,660px);background:#122d2b;border:2px solid #dfb974;padding:16px;box-shadow:0 0 0 4px #0c191c}
+main canvas{display:block;image-rendering:pixelated;width:100%;margin-top:15px}
+main small{color:#a6c7af;letter-spacing:2px;font-size:13px}
+h1{color:#ffda8a;font-size:24px;margin:15px 0 0}
+p{font-size:17px;line-height:1.35}
+nav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+nav button{font:17px var(--game-font);cursor:pointer;background:#24443c;border:1px solid #93ac87;color:#fff0c7;padding:11px 14px;min-height:46px}
+nav button:last-child{background:#ffcf7c;color:#35271d}
+</style></head><body>
+<canvas id="bg" width="500" height="500"></canvas>
+<main hidden><small>ROOTBOUND AFTER · PREVIEW</small>
+<canvas id="stage" width="240" height="120" aria-label="Freddie and the bird companion"></canvas>
+<h1></h1><p></p>
+<nav><button id="strike">Attack</button><button id="scarf">Try scarf</button><button id="again">Choose again</button></nav>
+<p id="info">Preview only. Your story save is unchanged.</p></main>
+<script src="../model.js"></script><script src="../cast.js"></script><script src="../estate.js"></script>
+<script src="sprites.js"></script><script src="choice.js"></script>
+<script src="demo.js"></script></body></html>

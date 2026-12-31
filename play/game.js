@@ -43,7 +43,7 @@ function notice(msg,ms=1400){
 function refresh(){
  if(!camp)return;
  player=camp.getHero();homes=camp.getHomes();
- const positions=[[192,277],[308,270],[154,323],[369,289],[209,364],[351,377],[255,344],[133,409]];
+ const positions=[[192,277],[308,270],[154,323],[369,289],[209,364],[351,377],[255,344],[133,409],[284,327]];
  residents=camp.getResidents().map((unit,i)=>({unit,x:positions[i][0],y:positions[i][1]}));
  const portrait=byId('avatar').getContext('2d');portrait.clearRect(0,0,48,48);
  drawHero(portrait,player,24,46,40,'Sit',0,1)

@@ -23,24 +23,6 @@ const cloth=(g,item,x,y,s,dir)=>{
  }
  g.restore()
 };
-const birds=[
-'                 kkkkk   ',
-'                kgGGGGk  ',
-'               kgGGGGGGk ',
-'               kgGGkYGGkk',
-'              kggGGGGGkKK',
-'              kppPPPPPk  ',
-'             kpPPPPPPk   ',
-'           kkkpPPPrRRk   ',
-'        kkkGGGkrrrRRRk   ',
-'      kkGGgggggkOOOOk    ',
-'     kgGGgGGgggkgGGGk    ',
-'   kkGgggGGgggkgGGGk     ',
-' kkggyyYYggggkgGGGk      ',
-'kkKKKKKKkkkkgggggk       ',
-' kkkkkkk    kkkkk        ',
-'            r   r        ',
-'           rr  rr        '];
 const otters=[
 '               kk kkkk    ',
 '              kBbBbbbbk   ',
@@ -60,7 +42,8 @@ const otters=[
 '          kkkk   kkkk    '];
 const colors={k:'#211d23',K:'#44404d',G:'#a2c960',g:'#568648',p:'#a66087',P:'#e6a2bb',r:'#ae5248',R:'#e07744',O:'#f49738',Y:'#fff1b3',y:'#e3bf4d',b:'#734835',B:'#a76d42',C:'#ffdfa6',c:'#d7a877'};
 function wild(g,u,x,y,h,pose,t,dir){
- const bird=u.species==='pigeon',art=bird?birds:otters,f=bird?.83:.92;
+ if(u.species==='bird'||u.species==='pigeon')return BirdArt.draw(g,u,x,y,h,pose,t,dir);
+ const art=otters,f=.92;
  g.save();g.translate(x,y);g.scale(dir*h*f/art.length,h*f/art.length);
  g.fillStyle='#263b344d';g.beginPath();g.ellipse(0,0,9,2,0,0,7);g.fill();
  g.translate(-13,-art.length-Math.round(Math.sin(t*(pose==='Sit'?3:12))*(pose==='Sit'?.6:2)));
