@@ -18,7 +18,7 @@ function Freddie(canvas,glb){
   const light=new Float32Array(raw.POSITION.length),rest=raw.POSITION;
   const size=120;
   const screen=new Float32Array(raw.POSITION.length),color=screen.slice(),depth=new Float32Array(size*size),flat=new Float32Array(joints.length*16);
-  const off=document.createElement('canvas');off.width=off.height=size;
+  const off=typeof document==='undefined'?new OffscreenCanvas(size,size):document.createElement('canvas');off.width=off.height=size;
   const ctx=off.getContext('2d'),out=canvas.getContext('2d'),img=ctx.createImageData(size,size),pixels=img.data,gamma=Float32Array.from({length:65536},(_,i)=>255*(i/65535)**(1/2.2));
   function sample(name,time){const c=clips[name],t=((time%c.dur)+c.dur)%c.dur,R=nodes.map(n=>[n.translation||[0,0,0],[0,0,0,1]]);
     for(const h of c.ch){let i=0;while(i<h.t.length-2&&h.t[i+1]<=t)i++;const u=(t-h.t[i])/(h.t[i+1]-h.t[i]),k=h.p==='rotation'?4:3,o=[];let s=0;for(let a=0;a<k;a++){o[a]=h.v[i*k+a]*(1-u)+h.v[(i+1)*k+a]*u;s+=o[a]*o[a]}if(k===4){s=Math.sqrt(s);R[h.n][1]=o.map(a=>a/s)}else R[h.n][0]=o}return R}
@@ -39,14 +39,15 @@ function Freddie(canvas,glb){
     }
     const W=[],hs=o.headScale||1,ht=(o.headTurn||0)*Math.PI/360,hl=-(o.headLift||0)*Math.PI/360,world=i=>W[i]||(W[i]=par[i]<0?trs(...R[i]):mul(world(par[i]),i===HEAD?mul(trs(...R[i]),trs([0,0,0],[Math.cos(ht)*Math.sin(hl),Math.sin(ht)*Math.cos(hl),-Math.sin(ht)*Math.sin(hl),Math.cos(ht)*Math.cos(hl)]).map((v,k)=>k<12?v*hs:v)):trs(...R[i])));joints.forEach((j,k)=>flat.set(mul(world(j),ibm.subarray(k*16,k*16+16)),k*16));
     const w=canvas.width,h=canvas.height,y=o.yaw*Math.PI/180,p=o.pitch*Math.PI/180,E=[Math.sin(y)*Math.cos(p),Math.sin(p),Math.cos(y)*Math.cos(p)],X=[Math.cos(y),0,-Math.sin(y)],U=[-Math.sin(y)*Math.sin(p),Math.cos(p),-Math.cos(y)*Math.sin(p)];
-    const s=o.scale*size/w,c=o.cy??.6,cz=o.cx??-.15;
+    const s=o.scale*size/600,c=o.cy??.6,cz=o.cx??-.15;
     const L=[X[0]*-.35+U[0]*.75+E[0]*.56,X[1]*-.35+U[1]*.75+E[1]*.56,X[2]*-.35+U[2]*.75+E[2]*.56];
     const P=data.POSITION,C=data.COLOR_0,K=raw.JOINTS_0,B=raw.WEIGHTS_0,N=raw.NORMAL;
+    const divisor=B instanceof Uint16Array?65535:B instanceof Uint8Array?255:1;
     depth.fill(-100);pixels.fill(0);
     for(let i=0,a=0;i<P.length;i+=3,a+=4){
       let x=0,y=0,z=0,lit=0;
       for(let b=a;b<a+4;b++){
-        const wt=B[b]/(B instanceof Uint16Array?65535:B instanceof Uint8Array?255:1);if(!wt)continue;
+        const wt=B[b]/divisor;if(!wt)continue;
         const m=K[b]*16;
         for(let t=0;t<3;t++){
           let v=m+t;
@@ -65,7 +66,10 @@ function Freddie(canvas,glb){
       const a=idx[f]*3,b=idx[f+1]*3,h=idx[f+2]*3;
       const x=screen[a],y=screen[a+1],x1=screen[b],y1=screen[b+1],x2=screen[h],y2=screen[h+1];
       const dx=x1-x,dy=y1-y,ex=x2-x,ey=y2-y,det=dx*ey-dy*ex;if(!det)continue;
-      let endX=Math.min(size-1,Math.max(x,x1,x2)),endY=Math.min(size-1,Math.max(y,y1,y2)),start=Math.max(0,Math.ceil(Math.min(x,x1,x2)));
+      // Most subpixel triangles miss the sample grid entirely.
+      const start=Math.max(0,Math.ceil(Math.min(x,x1,x2))),endX=Math.min(size-1,Math.max(x,x1,x2));
+      if(start>endX)continue;
+      const endY=Math.min(size-1,Math.max(y,y1,y2));
       for(let j=Math.max(0,Math.ceil(Math.min(y,y1,y2)));j<=endY;j++)for(let i=start;i<=endX;i++){
         const u=((i-x)*ey-(j-y)*ex)/det,v=((j-y)*dx-(i-x)*dy)/det,r=1-u-v;
         if(u<0||v<0||r<0)continue;
@@ -87,9 +91,10 @@ function Freddie(canvas,glb){
         pixels[i*4+3]=255
       }
     }
-    ctx.putImageData(img,0,0);out.clearRect(0,0,600,600);
+    ctx.putImageData(img,0,0);out.clearRect(0,0,w,h);
+    out.save();out.scale(w/600,h/600);
     out.fillStyle='#13211e46';out.beginPath();out.ellipse(300,300+o.scale*c*Math.cos(p),o.scale*.76,o.scale*.17,0,0,7);out.fill();
-    out.imageSmoothingEnabled=false;out.drawImage(off,0,0,600,600)
+    out.imageSmoothingEnabled=false;out.drawImage(off,0,0,600,600);out.restore()
   }
   return {draw,clips,get pose(){return lastPose},update(d){data=morph(raw,d)}}
 }

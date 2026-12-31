@@ -75,7 +75,7 @@ function wild(g,u,x,y,h,pose,t,dir){
 const cache=new Map();
 let painter,surface,current='';
 window.prepareActors=buffer=>{
- surface=document.createElement('canvas');surface.width=surface.height=600;
+ surface=document.createElement('canvas');surface.width=surface.height=120;
  painter=Freddie(surface,buffer)
 };
 window.catDefault=defaults;

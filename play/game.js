@@ -2,7 +2,7 @@
 'use strict';
 const byId=id=>document.getElementById(id);
 const field=byId('field'),g=field.getContext('2d',{alpha:false}),pad=byId('pad'),knob=byId('knob'),action=byId('interact');
-const sprite=document.createElement('canvas');sprite.width=sprite.height=600;
+const sprite=document.createElement('canvas');sprite.width=sprite.height=120;
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const travel=(a,b,t)=>a+(b-a)*t;
 const chapterKey='rootboundAfter.chapter.v1',profileKey='rootboundAfter.profile.v1';
@@ -17,8 +17,10 @@ const lastChapter=read(chapterKey);
 let cat,camp,residents=[],player=hero,homes={},mode='loading',elapsed=0,then=0,noticeUntil=0;
 const sky=ascension(),meadow=estate(),battleArt=meadow.toDataURL();
 const busy=()=>byId('guide').open||!byId('camp').hidden||!byId('battle').hidden;
+let viewWidth,viewHeight;
 function resize(){
  const w=field.clientWidth,h=field.clientHeight;
+ viewWidth=w;viewHeight=h;
  const scale=Math.max(Math.max(w,h)/500,.90*Math.max(1.8,Math.min(3.5,Math.min(w,h)/180)));
  field.width=Math.min(500,Math.round(w/scale));field.height=Math.min(500,Math.round(h/scale));g.imageSmoothingEnabled=false;
  resetInput()
@@ -222,10 +224,10 @@ function lightScene(w,h,t){
  if(t>8.05)stage('wake')
 }
 const keys=new Set();
-let pointer=null,stickX=0,stickY=0;
+let padBounds,pointer=null,stickX=0,stickY=0;
 function moveStick(event){
  if(event.pointerId!==pointer)return;
- const rect=pad.getBoundingClientRect(),radius=rect.width*.32;
+ const rect=padBounds,radius=rect.width*.32;
  const x=event.clientX-rect.left-rect.width/2,y=event.clientY-rect.top-rect.height/2;
  const len=Math.hypot(x,y),amount=Math.min(1,len/radius);
  const gain=Math.max(0,(amount-.1)/.9)/(len||1);
@@ -239,7 +241,7 @@ function release(event){
 }
 pad.onpointerdown=e=>{
  if(mode!=='park'||busy()||pointer!==null||e.button!==0)return;
- e.preventDefault();pointer=e.pointerId;pad.setPointerCapture(pointer);moveStick(e)
+ e.preventDefault();padBounds=pad.getBoundingClientRect();pointer=e.pointerId;pad.setPointerCapture(pointer);moveStick(e)
 };
 pad.onpointermove=moveStick;
 pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=release;
@@ -276,7 +278,7 @@ function advancePose(dt,moving,speed,velocity){
  const next=moving?'Walk':idle>=REST_DELAY?'Rest':'Sit';
  if(next!==clip){
    // Start from what was actually on screen, even if the previous blend was interrupted.
-   fromPose=cat.pose;
+   fromPose=parkPose||cat.pose;
    if(moving){
      const settled=idleBeforeMove>.23||!hasMoved;
      hop=running&&settled?0:1;
@@ -344,6 +346,26 @@ const tags=Park.stations.map(s=>{
  const el=document.createElement('span');el.textContent=s.label;byId('tags').appendChild(el);
  return el
 });
+// Allow just one outstanding pose. Slow renders must never queue old input.
+let worker,inFlight=false,parkBitmap,parkPose;
+function localPoses(){
+ worker?.terminate();worker=null;inFlight=false;
+ parkBitmap?.close();parkBitmap=parkPose=null;painted=-Infinity;
+}
+function startRenderer(buffer){
+ if(!window.Worker||!window.OffscreenCanvas)return;
+ try{
+   worker=new Worker('pose-worker.js');
+   worker.onerror=worker.onmessageerror=localPoses;
+   worker.onmessage=({data})=>{
+     parkBitmap?.close();parkBitmap=data.bitmap;parkPose=data.pose;inFlight=false;
+   };
+   // Warm the park's first pose while the title is visible.
+   worker.postMessage({buffer,design:hero.design,initial:{
+     clip:'Sit',time:0,yaw,pitch:31,scale:128,cx:0,cy:.65,headScale,headLift:16
+   }});
+ }catch{localPoses()}
+}
 function roam(now,dt){
  let dx=stickX,dy=stickY;
  if(pointer===null){
@@ -366,13 +388,17 @@ function roam(now,dt){
  }
  advancePose(dt,moving,speed,velocity);
  const age=now-meow;
- if(now-painted>=1000/(hop<1?40:moving||blend<1||age<500?24:12)){
+ const period=1000/(hop<1||moving||blend<1||age<500?30:12);
+ if(!inFlight&&now-painted>=period-.5){
    const arc=4*hop*(1-hop);
-   cat.draw({clip,time,fromPose,blend:clip==='Sit'?blend:smooth(blend),
+   const options={clip,time,fromPose:blend<1?fromPose:null,blend:clip==='Sit'?blend:smooth(blend),
      runWeight,runTime,hopWeight:smooth(hop*4)*smooth((1-hop)*3),hopTime:.28+.54*hop,
      lift:.16*arc,yaw,pitch:31,scale:128,cx:0,cy:.65,
-     headScale,headLift:16+Math.max(0,1-age/370)*17});
-   painted=now;
+     headScale,headLift:16+Math.max(0,1-age/370)*17};
+   if(parkBitmap){
+     inFlight=true;worker.postMessage(options);
+   }else cat.draw(options);
+   painted=Number.isFinite(painted)&&now-painted<period*1.5?painted+period:now;
  }
  const w=field.width,h=field.height,cx=w/2,cy=h*.46;
  // Let the cat move slightly ahead of the camera before tracking.
@@ -385,7 +411,7 @@ function roam(now,dt){
    if(px>=-30&&px<w+30&&py>=0&&py<h+40)drawHero(c,unit,px,py,32,'Sit',now*.001+i*.6,x<249?1:-1)
  }}));
  actors.push({x,y,draw(c,px,py){
-   c.drawImage(sprite,px-49,py-61,98,98);
+   c.drawImage(parkBitmap||sprite,px-49,py-61,98,98);
    const turn=-Math.sin(yaw*Math.PI/180);
    wear(c,player.cosmetic,px+6*turn,py-14-4*Math.sin(hop*Math.PI),35,turn<0?-1:1);
    if(age<520){
@@ -407,12 +433,13 @@ function roam(now,dt){
  if(verb.textContent!==label)verb.textContent=label;
  Park.stations.forEach((s,i)=>{
    const el=tags[i],px=s.x-left,py=s.y-top-(homes[s.id]===0?30:s.height)-4;
-   el.hidden=px<12||px>w-12||py<28||py>h*.85||(Math.abs(s.x-x)<32&&Math.abs(y-top-py-15)<28);
-   if(el.hidden)return;
-   el.style.left=clamp(px/w*100,16,84)+'%';el.style.top=py/h*100+'%';
+   const hidden=px<12||px>w-12||py<28||py>h*.85||(Math.abs(s.x-x)<32&&Math.abs(y-top-py-15)<28);
+   if(el.hidden!==hidden)el.hidden=hidden;
+   if(hidden)return;
+   el.style.transform='translate3d('+Math.round(clamp(px/w,.16,.84)*viewWidth)+'px,'+Math.round(py/h*viewHeight)+'px,0) translate(-50%,-100%)';
    el.classList.toggle('active',target===s)
  });
- if(now>noticeUntil)byId('hint').hidden=true
+ if(now>noticeUntil&&!byId('hint').hidden)byId('hint').hidden=true
 }
 function frame(now){
  const dt=Math.max(0,Math.min(.07,(now-then)*.001));then=now;
@@ -431,7 +458,7 @@ async function boot(){
  const res=await fetch('../freddie.glb');
  if(!res.ok)throw Error('Model not found');
  const buffer=await res.arrayBuffer();
- prepareActors(buffer);cat=Freddie(sprite,buffer);cat.update(hero.design);
+ prepareActors(buffer);cat=Freddie(sprite,buffer);cat.update(hero.design);startRenderer(buffer);
  camp=createCamp({root:byId('camp'),hero,battle,refresh});refresh();
  byId('heroName').textContent=hero.name;
  byId('begin').textContent=lastChapter?'Continue':'Begin';
