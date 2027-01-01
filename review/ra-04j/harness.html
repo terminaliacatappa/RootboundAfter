@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RA-04J isolated expedition combat harness</title>
+<link rel="stylesheet" href="../../type.css">
+<link rel="stylesheet" href="../../camp.css">
+<link rel="stylesheet" href="../../battle.css">
+<link rel="stylesheet" href="./presenter.css">
+<style>
+  body { margin: 0; background: #102027; color: #fff1c8; font: 16px/1.4 sans-serif; }
+  #status, #tools { padding: 10px 14px; }
+  #tools { display: flex; flex-wrap: wrap; gap: 8px; }
+  #tools button { min-height: 44px; min-width: 44px; padding: 8px 12px; }
+</style>
+</head>
+<body>
+<p id="status">Loading isolated expedition combat harness…</p>
+<div id="tools">
+  <button type="button" id="restore">Restore committed save</button>
+  <button type="button" id="defeatFixture">Load 1 HP defeat fixture</button>
+</div>
+<div id="camp" hidden></div>
+<div id="battle" hidden></div>
+<script src="../../model.js"></script>
+<script src="../../birds/sprites.js"></script>
+<script src="../../birds/choice.js"></script>
+<script src="../../cast.js"></script>
+<script src="../../ketapang.js"></script>
+<script src="../../shore.js"></script>
+<script src="../../estate.js"></script>
+<script src="../../park.js"></script>
+<script src="../../battle.js"></script>
+<script src="../../camp.js"></script>
+<script type="module">
+  import { createCampRuntime } from '../ra-04f/runtime.mjs';
+  import { createMemoryStorage, createMemoryLocks } from '../ra-03f/helpers.mjs';
+  import { SAVE_KEY } from '../ra-03f/storage.mjs';
+  import { createInitialCamp } from '../ra-04e/camp.mjs';
+  import { createCombatPresentationAdapter } from '../ra-04i/adapter.mjs';
+  import { createExpeditionCombatPresenter } from './presenter.mjs';
+
+  const REAL_KEY = 'rootboundAfter.camp.v1';
+  const realBefore = localStorage.getItem(REAL_KEY);
+
+  const params = new URLSearchParams(location.search);
+  const startingFocus = params.has('focus') ? Number(params.get('focus')) : 1;
+  if (!Number.isInteger(startingFocus) || startingFocus < 0 || startingFocus > 5) {
+    throw new Error('Harness starting Focus fixture must be an explicit 0-5 integer');
+  }
+
+  function fundedSave(extra = {}) {
+    return {
+      ...createInitialCamp(),
+      wallet: { wood: 20, fibre: 20, seed: 20, shell: 20 },
+      units: {
+        hero: { level: 1, equipment: null, cosmetic: null, items: [], job: null },
+        kaya: { level: 1, equipment: null, cosmetic: null, items: [], job: null },
+      },
+      party: ['hero', 'kaya'],
+      homes: { cat: 1, pigeon: 0, otter: 0 },
+      rev: 1,
+      ...extra,
+    };
+  }
+
+  const storage = createMemoryStorage({ [SAVE_KEY]: JSON.stringify(fundedSave()) });
+  const writes = [];
+  const guarded = {
+    getItem(key) {
+      return storage.getItem(key);
+    },
+    setItem(key, value) {
+      writes.push(key);
+      storage.setItem(key, value);
+    },
+  };
+  const localStorageGuard = {
+    getItem: Storage.prototype.getItem,
+    setItem: Storage.prototype.setItem,
+  };
+  localStorage.getItem = function(key) {
+    if (key === REAL_KEY) return realBefore;
+    return localStorageGuard.getItem.call(this, key);
+  };
+  localStorage.setItem = function(key, value) {
+    if (key === REAL_KEY) throw new Error('harness must not write the real player save key');
+    return localStorageGuard.setItem.call(this, key, value);
+  };
+  const locks = createMemoryLocks();
+
+  let runtime;
+  let camp;
+  let presenter;
+  let background = null;
+  try {
+    background = window.estate?.().toDataURL?.() ?? null;
+  } catch {}
+
+  async function boot(fromRestore = false) {
+    if (presenter) presenter.destroy();
+    if (camp) camp.destroy();
+    if (runtime) await runtime.detach();
+    runtime = createCampRuntime({
+      storage: guarded,
+      locks,
+      instanceId: fromRestore ? 'ra04j-harness-restore' : 'ra04j-harness',
+      hero: { name: 'Freddie', design: {} },
+    });
+    await runtime.load();
+    runtime.attach({ document, window });
+    presenter = createExpeditionCombatPresenter({
+      runtime,
+      root: document.getElementById('battle'),
+      background,
+      onResult() {
+        document.getElementById('battle').hidden = true;
+        camp.open('expedition');
+      },
+    });
+    const combat = createCombatPresentationAdapter((payload) => presenter.present(payload));
+    camp = window.createCamp({
+      root: document.getElementById('camp'),
+      hero: { name: 'Freddie', design: {} },
+      battle() { throw new Error('legacy battle must not launch'); },
+      runtime,
+      combat,
+      startingFocus,
+    });
+    camp.open('expedition');
+    refresh();
+  }
+
+  function refresh() {
+    const state = runtime.getState();
+    const realAfter = localStorage.getItem(REAL_KEY);
+    document.getElementById('status').textContent =
+      `Isolated harness · mode ${state.mode} · rev ${state.rev} · writes ${writes.length} · real save untouched ${realAfter === realBefore}`;
+  }
+
+  try {
+    const res = await fetch('../../freddie.glb');
+    if (res.ok) window.prepareActors(await res.arrayBuffer());
+  } catch {}
+
+  await boot();
+  document.getElementById('camp').addEventListener('click', () => setTimeout(refresh, 40));
+  document.getElementById('restore').onclick = async () => {
+    await boot(true);
+  };
+  document.getElementById('defeatFixture').onclick = async () => {
+    const current = JSON.parse(storage.getItem(SAVE_KEY));
+    if (!current.run) {
+      await runtime.depart(runtime.tokens());
+    }
+    const next = JSON.parse(storage.getItem(SAVE_KEY));
+    if (next.run?.party) {
+      for (const member of next.run.party) member.hp = 1;
+      storage.setItem(SAVE_KEY, JSON.stringify(next));
+    }
+    await boot(true);
+  };
+
+  window.RA04JHarness = {
+    get runtime() { return runtime; },
+    get camp() { return camp; },
+    get presenter() { return presenter; },
+    storage,
+    writes,
+    refresh,
+    startingFocus,
+    realKey: REAL_KEY,
+  };
+</script>
+</body>
+</html>

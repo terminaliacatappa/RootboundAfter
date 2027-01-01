@@ -1,0 +1,29 @@
+/* Expedition presenter extras. Reuses battle.css; no tutorial restyle. */
+.ra-battle .bt-unit .bt-pips {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(100% + 26px);
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+}
+.ra-battle .bt-unit .bt-pips b {
+  display: block;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  background: #142129;
+  box-shadow: 0 0 0 1px #ba995f;
+}
+.ra-battle .bt-recovery {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 680px);
+}
+.ra-battle .bt-recovery button {
+  min-height: 44px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bt-unit b { transition: none; }
+}
