@@ -11,7 +11,7 @@ export function makeActors(team,buffer){
   }
   function reset(){
     for(const r of actors.values()){
-      r.motion=createMotion(r.cat);r.yaw=-30;r.pose=r.motion(0,0).pose;
+      r.strike=null;r.poseBeforeStrike=null;r.motion=createMotion(r.cat);r.yaw=-30;r.pose=r.motion(0,0).pose;
     }
   }
   reset();
@@ -25,9 +25,11 @@ export function makeActors(team,buffer){
       const swipe=fx.find(e=>e.type==='attack-start'&&e.actorId===a.id);
       const moving=!controlled&&mag>.02;
       const target=-Math.atan2(swipe?.facingX??(moving?brain.moveX:a.facingX),swipe?.facingY??(moving?brain.moveY:a.facingY))*180/Math.PI;
-      r.yaw=(r.yaw+Math.max(-16,Math.min(16,((target-r.yaw)%360+540)%360-180)))%360;
+      const age=swipe?state.tick-swipe.tick:Infinity;
+      r.strike=age<12?swipe:null;
+      r.yaw=age<6?target:(r.yaw+Math.max(-16,Math.min(16,((target-r.yaw)%360+540)%360-180)))%360;
       r.pose=r.motion(1/60,mag,controlled&&touch).pose;
-      r.pose.time*=1.15;r.pose.runTime*=1.15;
+      r.pose.time*=1.4;r.pose.runTime*=1.4;
     }
   }
   function draw(g,state,ring){
@@ -39,10 +41,18 @@ export function makeActors(team,buffer){
       g.translate(x,y);g.scale(1,.55);
       ring(0,0,19,active?'#ffca5775':'#114c3c66',active?'#ffec88':'#b3ffde');
       g.restore();
-      r.cat.draw({...r.pose,yaw:r.yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:r.head,headLift:16});
+      const strike=r.strike;
+      const age=strike?state.tick-strike.tick:0;
+      const reach=strike?8*Math.sin(Math.PI*(age+2)/14):0;
+      // Start with the paw raised. Damage can land on the first tick.
+      if(strike&&r.lastStrike!==strike)r.poseBeforeStrike=r.cat.pose;
+      r.lastStrike=strike;
+      const pose=strike?{clip:'Swat',time:r.cat.clips.Swat.dur*(.26+.06*age),
+        fromPose:r.poseBeforeStrike,blend:Math.min(1,(age+2)/3)}:r.pose;
+      r.cat.draw({...pose,yaw:r.yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:r.head,headLift:16});
       g.globalAlpha=a.invulnTicks%8>4?.6:1;
       const size=state.party.length>2?88:102;
-      g.drawImage(r.sprite,x-size/2,y-Math.round(size*.54),size,size);
+      g.drawImage(r.sprite,x+Math.round(reach*(strike?.facingX??0))-size/2,y+Math.round(reach*(strike?.facingY??0))-Math.round(size*.54),size,size);
       g.globalAlpha=1;
       if(a.guarding)ring(x,y-11,27,'#7be7ff60','#ceffff');
       if(active){

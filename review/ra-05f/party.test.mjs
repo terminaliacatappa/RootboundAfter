@@ -9,7 +9,7 @@ test('practice uses level one camp identities and separate Focus',()=>{
   const state=practice(team,2,{kaya:'support'});
   assert.deepEqual(state.party.map(a=>a.hp),[36,34,29,40]);
   assert.equal(state.partyAi.kaya.preset,'support');
-  assert.equal(state.tuning.runSpeed,179.4);
+  assert.equal(state.tuning.runSpeed,216);
   const {state:s}=stepArena(state,{attackPressed:true});
   assert.deepEqual(s.party.map(a=>a.focus),[2,1,1,1]);
 });

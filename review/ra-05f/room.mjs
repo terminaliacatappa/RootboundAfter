@@ -54,10 +54,10 @@ const pad=$('pad');
 function steer(e){
   if(e.pointerId!==stick)return;
   const b=pad.getBoundingClientRect(), dx=e.clientX-b.left-b.width/2,dy=e.clientY-b.top-b.height/2;
-  const radius=b.width*.32,len=Math.hypot(dx,dy);
-  const gain=Math.max(0,(Math.min(1,len/radius)-.1)/.9)/(len||1);
+  const radius=b.width*.25,len=Math.hypot(dx,dy);
+  const gain=Math.max(0,(Math.min(1,len/radius)-.06)/.94)/(len||1);
   x=dx*gain;y=dy*gain;
-  pad.firstElementChild.style.transform='translate('+x*radius+'px,'+y*radius+'px)';
+  pad.firstElementChild.style.transform='translate('+x*b.width*.32+'px,'+y*b.width*.32+'px)';
 }
 pad.onpointerdown=e=>{
   if(!live||stick!==null)return;
@@ -154,10 +154,12 @@ function paint(){
     const age=state.tick-e.tick;
     if(e.type==='damage'||e.type==='heal') burst(g,e,age);
     else if(state.party.some(p=>p.id===e.actorId)){
+      const actor=state.party.find(a=>a.id===e.actorId);
       const angle=Math.atan2(e.facingY,e.facingX);
+      const sweep=Math.min(1,(age+1)/5);
       g.globalAlpha=1-age/12;
       for(const r of [27,34,41]){
-        g.beginPath();g.arc(e.x,e.y-7,r+age*.7,angle-.8+age*.055,angle+.8);
+        g.beginPath();g.arc(actor.x,actor.y-7,r+age*.45,angle-.8+age*.075,angle-.8+1.6*sweep);
         g.lineWidth=3;g.strokeStyle='#fff6b0';g.stroke();
       }
       g.globalAlpha=1;

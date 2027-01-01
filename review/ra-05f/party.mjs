@@ -21,5 +21,5 @@ export function practice(team,bout,tactics){
     ...cat,x:150+(i-(count-1)/2)*spacing,y:200
   }));
   const enemies=types.map((kind,i)=>({kind,x:150+(i-(count-1)/2)*(count===2?80:64),y:70}));
-  return createArena(demoEncounterConfig({party,enemies,tactics}));
+  return createArena(demoEncounterConfig({party,enemies,tactics,tuning:{walkSpeed:120,runSpeed:216}}));
 }
