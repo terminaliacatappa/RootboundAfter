@@ -12,12 +12,25 @@
 <link rel="stylesheet" href="../ra-04j/presenter.css">
 <link rel="stylesheet" href="./playtest.css">
 <link rel="stylesheet" href="./park.css">
+<link rel="preload" href="../../freddie.glb" as="fetch" crossorigin>
 </head>
 <body class="ra-04l">
 <div id="entry">
   <div class="wordmark"><span>Rootbound</span><h1>After</h1></div>
   <div id="launch">
     <button type="button" id="enter" disabled>Loading…</button>
+    <a id="retry-load" hidden style="color:#fff1c8;background:#102d2b;padding:14px" href="">Having trouble? Reload</a>
+    <script>
+      const retryLink = document.getElementById('retry-load');
+      retryLink.href = location.pathname + '?retry=' + Date.now();
+      function offerReload() {
+        if (!window.RA04LPlaytest) retryLink.hidden = false;
+      }
+      setTimeout(offerReload, 12000);
+      window.addEventListener('error', event => {
+        if (event.target instanceof HTMLScriptElement || event.error) offerReload();
+      }, true);
+    </script>
   </div>
 </div>
 <div id="hub" hidden>

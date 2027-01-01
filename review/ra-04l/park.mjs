@@ -1,3 +1,65 @@
+// Match the original game/play/game.js walk, sprint and launch transitions.
+export function createMotion(cat) {
+  const WALK=84,RUN=156,REST_DELAY=8,HOP_DURATION=.32;
+  const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t)};
+  let clip='Sit',time=0,fromPose,blend=1;
+  let idle=0,hop=1,runTime=0,runWeight=0,running=false;
+  // A thumb travels through the walk range on its way to a running start.
+  let launchWindow=0,heldFor=0,peakSpeed=0;
+  function advancePose(dt,moving,speed,velocity,touch){
+   running=moving&&speed>=(running?.66:.74);
+   const idleBeforeMove=idle;
+   idle=moving?0:idle+dt;
+   const next=moving?'Walk':idle>=REST_DELAY?'Rest':'Sit';
+   if(next!==clip){
+     // Start from what was actually on screen, even if the previous blend was interrupted.
+     fromPose=cat.pose;
+     if(moving){
+       const settled=idleBeforeMove>.23||!hasMoved;
+       hop=running&&settled?0:1;
+       launchWindow=settled && !running && touch ? .32 : 0;
+       heldFor=0;peakSpeed=0;
+       hasMoved=true;
+       runTime=0;
+     }else{
+       launchWindow=0;hop=1;runWeight=0;
+     }
+     clip=next;time=0;blend=0;
+   }
+   if(launchWindow>0){
+     if(!touch||speed<peakSpeed-.10)launchWindow=0;
+     else if(running){
+       hop=0;launchWindow=0;
+     }else{
+       if(speed>peakSpeed+.025){peakSpeed=speed;heldFor=0}
+       heldFor+=dt;
+       // Holding a walking pace commits to a grounded start.
+       launchWindow=heldFor>=.12?0:launchWindow-dt;
+     }
+   }
+   const duration=clip==='Rest'?.72:moving?.13:1/6;
+   blend=Math.min(1,blend+dt/duration);
+   hop=Math.min(1,hop+dt/HOP_DURATION);
+   const target=moving?smooth((speed-.62)/.22):0;
+   runWeight+=(target-runWeight)*(1-Math.exp(-dt*22));
+   time+=dt*(moving?Math.min(1.72,velocity/50):1);
+   runTime+=dt*velocity/106;
+  }
+  let hasMoved=false;
+  return function update(dt,speed,touch=false) {
+    const velocity=speed<=.68?WALK*speed/.68:WALK+(RUN-WALK)*(speed-.68)/.32;
+    advancePose(dt,speed>.001,speed,velocity,touch);
+    return {
+      velocity, hop,
+      pose:{
+        clip,time,fromPose:blend<1?fromPose:null,blend:clip==='Sit'?blend:smooth(blend),
+        runWeight,runTime,hopWeight:smooth(hop*4)*smooth((1-hop)*3),
+        hopTime:.28+.54*hop,lift:.16*4*hop*(1-hop)
+      }
+    };
+  };
+}
+
 // The park is a view of committed camp data. All mutations stay inside camp.
 const seats = [[192,277],[308,270],[154,323],[369,289],[209,364],[351,377],[255,344],[133,409],[284,327]];
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
@@ -9,7 +71,8 @@ export function createPark(root,camp,buffer,sync) {
   const action = root.querySelector('#park-action'), hint = root.querySelector('#park-hint');
   const stick = root.querySelector('#park-stick');
   let {x,y} = Park.spawn, cameraX=x, cameraY=y, yaw=-35;
-  let animation, running=false, homes, player, residents, last=0, time=0, pointer, dx=0, dy=0, path=[];
+  const motion=createMotion(cat);
+  let animation, running=false, homes, player, residents, last=0, time=0, pointer=null, dx=0, dy=0, path=[];
   const keys=new Set();
   function reset(){
     pointer=null; dx=dy=0; keys.clear(); path=[]; stick.hidden=true;
@@ -44,13 +107,15 @@ export function createPark(root,camp,buffer,sync) {
     if(e.pointerId!==pointer?.pointerId)return;
     const a=e.clientX-pointer.clientX,b=e.clientY-pointer.clientY;
     const length=Math.max(46,Math.hypot(a,b));
-    dx=a/length;dy=b/length;
+    const gain=Math.max(0,(Math.hypot(a,b)/length-.1)/.9)/(Math.hypot(a,b)||1);
+    dx=a*gain;dy=b*gain;
     stick.firstElementChild.style.transform='translate('+dx*28+'px,'+dy*28+'px)';
   };
-  field.onlostpointercapture=e=>{if(pointer?.pointerId===e.pointerId)reset()};
+  field.onpointerup=field.onpointercancel=field.onlostpointercapture=e=>{if(pointer?.pointerId===e.pointerId)reset()};
   window.addEventListener('blur',reset);
   window.addEventListener('keydown',e=>{
     if(!running)return;
+    if(e.code.startsWith('Shift'))keys.add(e.code);
     if(e.code==='KeyE' || (e.code==='Enter' && e.target===document.body))return visit();
     if(/^(Arrow(Left|Right|Up|Down)|Key[WASD])$/.test(e.code)){
       e.preventDefault();path=[];keys.add(e.code);
@@ -63,17 +128,19 @@ export function createPark(root,camp,buffer,sync) {
     animation=requestAnimationFrame(frame);
     if(now-last<32)return;
     const dt=Math.min(.08,(now-last)/1000); last=now;
-    let u=dx||down('ArrowRight','KeyD')-down('ArrowLeft','KeyA');
-    let v=dy||down('ArrowDown','KeyS')-down('ArrowUp','KeyW');
-    let step=dt*112;
-    if(path.length){
-      u=path[0].x-x; v=path[0].y-y;
-      step=Math.min(step,Math.hypot(u,v));
-    }
-    const mag=Math.hypot(u,v), moving=mag>.06;
+    const touch=pointer!==null;
+    let u=touch?dx:down('ArrowRight','KeyD')-down('ArrowLeft','KeyA');
+    let v=touch?dy:down('ArrowDown','KeyS')-down('ArrowUp','KeyW');
+    if(path.length){u=path[0].x-x;v=path[0].y-y}
+    const mag=Math.hypot(u,v);
+    const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight');
+    const speed=touch?Math.min(1,mag):mag===0?0:sprint&&!path.length?1:.68;
+    const moving=speed>.001;
+    const {velocity,hop,pose}=motion(dt,speed,touch);
+    const step=Math.min(dt*velocity,path.length?mag:Infinity);
     if(moving){
       const prevX=x, prevY=y;
-      const distance=step/Math.max(1,mag);
+      const distance=step/mag;
       ({x,y}=Park.move(x,y,u*distance,v*distance));
       if(path.length && Math.hypot(x-prevX,y-prevY)<.01)path=[];
       const target=-Math.atan2(u,v)*180/Math.PI;
@@ -87,16 +154,16 @@ export function createPark(root,camp,buffer,sync) {
     const scale=Math.max(root.clientWidth/500,root.clientHeight/500,Math.min(root.clientWidth,root.clientHeight)/262);
     const w=Math.round(root.clientWidth/scale),h=Math.round(root.clientHeight/scale);
     if(field.width!==w||field.height!==h){field.width=w;field.height=h;ctx.imageSmoothingEnabled=false}
-    cameraX+=(x-cameraX)*(1-Math.exp(-dt*7));cameraY+=(y-cameraY)*(1-Math.exp(-dt*7));
+    cameraX+=(x-cameraX)*(1-Math.exp(-dt*(4.6+pose.runWeight*2)));cameraY+=(y-cameraY)*(1-Math.exp(-dt*(4.6+pose.runWeight*2)));
     const left=clamp(Math.round(cameraX-w/2),0,500-w);
     const top=clamp(Math.round(cameraY-h*.48),0,500-Math.ceil(h*.72));
     const visible=Math.min(h,500-top);
-    time+=dt*(moving?1.7:1);
-    cat.draw({clip:moving?'Walk':'Sit',time,yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:1.34,headLift:16});
+    time+=dt;
+    cat.draw({...pose,yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:1.34,headLift:16});
     Park.draw(ctx,left,top,w,visible,now/1000,[...residents,{x,y,draw(c,a,b){
       c.drawImage(sprite,a-49,b-61,98,98);
       const turn=-Math.sin(yaw*Math.PI/180);
-      wear(c,player.cosmetic,a+6*turn,b-14,35,turn<0?-1:1);
+      wear(c,player.cosmetic,a+6*turn,b-14-4*Math.sin(hop*Math.PI),35,turn<0?-1:1);
     }}],{homes});
     if(visible<h){
       const fade=ctx.createLinearGradient(0,visible-24,0,h);

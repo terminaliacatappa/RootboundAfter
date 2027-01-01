@@ -159,10 +159,23 @@ export async function bootPlaytest({
 
   enter.disabled = true;
   enter.textContent = 'Loading…';
+  const controller = new AbortController();
+  const timeout = win.setTimeout(() => controller.abort(), 15000);
+  const retry = doc.getElementById('retry-load');
   try {
-    const res = await win.fetch?.('../../freddie.glb');
-    if (res?.ok) { model = await res.arrayBuffer(); win.prepareActors?.(model); }
-  } catch {}
+    const res = await win.fetch('../../freddie.glb', {signal:controller.signal});
+    if (!res.ok) throw new Error('Model unavailable');
+    model = await res.arrayBuffer();
+    win.prepareActors(model);
+    if (typeof win.createCamp !== 'function' || !win.Park) throw new Error('Park unavailable');
+  } catch {
+    enter.textContent = 'Couldn’t load the park';
+    retry.hidden = false;
+    return null;
+  } finally {
+    win.clearTimeout(timeout);
+  }
+  retry.hidden = true;
   enter.disabled = false;
   enter.textContent = entryLabel(backend);
 
