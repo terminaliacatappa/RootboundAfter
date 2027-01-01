@@ -155,7 +155,7 @@ export async function bootPlaytest({
     const state = session.runtime.getState();
     if (session.camp && model) {
       const { createPark } = await import('./park.mjs');
-      park = createPark(hub, session.camp, model, syncChrome,()=>session.runtime.getCommittedSnapshot().save?.run);
+      park = createPark(hub, session.camp, model, syncChrome,()=>session.runtime.getCommittedSnapshot().save);
       if (!state.save?.run && !state.save?.report) session.camp.close();
     }
     syncChrome();

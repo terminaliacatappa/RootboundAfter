@@ -1,3 +1,4 @@
+import {settlementDetails} from '../ra-06b/settlement.mjs';
 import {createResidents,drawResident} from '../ra-06a/residents.mjs';
 // Match the original game/play/game.js walk, sprint and launch transitions.
 export function createMotion(cat) {
@@ -63,7 +64,7 @@ export function createMotion(cat) {
 
 // The park is a view of committed camp data. All mutations stay inside camp.
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
-export function createPark(root,camp,buffer,sync,getRun=()=>null) {
+export function createPark(root,camp,buffer,sync,getSave=()=>null) {
   const village=createResidents(Park.move);
   let camera;
   const field = root.querySelector('canvas'), ctx = field.getContext('2d');
@@ -74,7 +75,7 @@ export function createPark(root,camp,buffer,sync,getRun=()=>null) {
   const stick = root.querySelector('#park-stick');
   let {x,y} = Park.spawn, cameraX=x, cameraY=y, yaw=-35;
   const motion=createMotion(cat);
-  let animation, running=false, homes, player, residents, last=0, pointer=null, dx=0, dy=0, path=[];
+  let animation, running=false, details, homes, player, residents, last=0, pointer=null, dx=0, dy=0, path=[];
   const keys=new Set();
   function reset(){
     pointer=null; dx=dy=0; keys.clear(); path=[]; stick.hidden=true;
@@ -178,7 +179,7 @@ export function createPark(root,camp,buffer,sync,getRun=()=>null) {
       c.drawImage(sprite,a-49,b-61,98,98);
       const turn=-Math.sin(yaw*Math.PI/180);
       wear(c,player.cosmetic,a+6*turn,b-14-4*Math.sin(hop*Math.PI),35,turn<0?-1:1);
-    }}],{homes});
+    }}],{homes,...details});
     if(visible<h){
       const fade=ctx.createLinearGradient(0,visible-24,0,h);
       fade.addColorStop(0,'transparent');fade.addColorStop(24/(h-visible+24),'#112d26');fade.addColorStop(1,'#091f20');
@@ -201,7 +202,9 @@ export function createPark(root,camp,buffer,sync,getRun=()=>null) {
     if(!visible)return;
     homes=camp.getHomes();player=camp.getHero();
     cat.update({...catDefault,...player.design});
-    residents=village.sync(camp.getResidents(),getRun());
+    const save=getSave();
+    details=settlementDetails(save);
+    residents=village.sync(camp.getResidents(),save?.run);
     hint.textContent=residents.length?'Drag to walk · Tap a resident or sign':'Drag to walk · Tap a sign to visit';
     for(const resident of residents)resident.draw=(c,a,b)=>drawResident(c,resident,a,b);
     last=0;animation=requestAnimationFrame(frame);

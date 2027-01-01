@@ -110,13 +110,14 @@ function butterflies(c,t){
 const cache=new Map();
 function building(c,s,state){
   const level=clamp(state.homes?.[s.id]??1,0,2);
-  const key=s.id+level;
+  const garden=state.garden??0,workshop=s.id==='craft'?(state.workshop??0):0;
+  const key=[s.id,level,garden,workshop].join('/');
   if(!cache.has(key)){
     const tile=document.createElement('canvas');
     tile.width=100;tile.height=96;
     const g=tile.getContext('2d');
     g.translate(50,76);
-    paint(g,s.id,level);
+    paint(g,s.id,level,garden,workshop);
     cache.set(key,tile);
   }
   c.drawImage(cache.get(key),s.x-50,s.y-76);
@@ -391,7 +392,7 @@ window.plantShore(sceneContext);
 window.Park={width:size,height:size,tree,spawn,stations,image,draw,move};
 // Draw the five small landmarks once per upgrade. Work on integer scanlines
 // so the buildings share the ground's pixel grid at any camera scale.
-function paint(c,id,level){
+function paint(c,id,level,garden,workshop){
   const ink='#1b2627',deep='#422629',dark='#683b28',wood='#9b572c',tan='#d48a40',gold='#f5bf66',sun='#ffeb99';
   const moss='#25422b',green='#558134',leaf='#9cb83b',lime='#d0da58';
   const clay='#9e3420',red='#df5622',orange='#ff9041',teal='#28635b',aqua='#50aba0';
@@ -473,8 +474,40 @@ function paint(c,id,level){
     }
     oval(x,y-rows*5,5,2,deep);rect(x-4,y-rows*5-1,9,2,tan);rect(x+1,y-rows*5-1,4,1,sun);
   }
+  function bed(x,y){
+    oval(x,y,10,4,deep);oval(x,y-1,9,3,clay);oval(x,y-2,8,2,orange);
+    rect(x-6,y-3,10,1,gold);rect(x+4,y-2,3,1,sun);
+    for(let i=-6;i<=6;i+=4)rect(x+i,y,2,1,tan);
+  }
+  function planter(x,y){
+    oval(x,y,9,2,'#19372685');
+    for(let i=-6;i<=6;i+=3){
+      const h=8+rand(5);
+      line(x+i,y-3,x+i*1.3,y-h,moss,2);
+      oval(x+i-1,y-h+3,3,2,green);rect(x+i-2,y-h+2,3,1,leaf);
+      oval(x+i,y-h,2,2,i%2?orange:clay);rect(x+i-1,y-h-1,2,2,i%2?sun:gold);
+    }
+    rect(x-7,y-5,15,6,ink);rect(x-6,y-4,13,4,wood);
+    rect(x-8,y-6,17,2,tan);rect(x-7,y-6,15,1,gold);
+    for(let i=-5;i<=5;i+=4)rect(x+i,y-3,1,3,dark);
+  }
+  function lantern(x,y){
+    rect(x-4,y,9,12,ink);rect(x-3,y+1,7,9,clay);
+    rect(x-2,y+2,5,7,orange);rect(x-1,y+2,3,6,sun);
+    rect(x-5,y,11,2,dark);rect(x-3,y,7,1,tan);rect(x,y+11,1,4,gold);
+  }
   function cat(){
     shade(0,0,36);
+    if(level===2){
+      // A rope-wrapped climbing tower with a high, shaded sleeping shelf.
+      post(-37,1,42);post(-28,0,31);
+      for(let i=0;i<8;i++)line(-40,-8-i*3,-34,-10-i*3,i%2?gold:tan);
+      beam(-48,-15,22);beam(-47,-36,25);
+      bed(-36,-36);
+      post(-44,-35,15);post(-28,-35,15);roof(-36,-49,10,2);
+      line(-46,-29,-46,-22,tan);oval(-46,-21,2,2,red);
+      shade(33,0,10);post(35,0,16);beam(24,-16,22);bed(35,-16);
+    }
     for(let i=0;i<5;i++)beam(-23,-25+i*5,47);
     post(-23,0,30);post(23,0,30);
     for(const x of level===1?[0]:[-11,11]){
@@ -512,10 +545,37 @@ function paint(c,id,level){
       }
       beam(-16,y-2,33);
     }
+    if(level===2){
+      for(const dir of [-1,1]){
+        const x=dir*25;
+        line(dir*7,-11,dir*30,-26,ink,3);line(dir*7,-12,dir*30,-27,tan,2);
+        rect(x-9,-40,19,17,ink);rect(x-8,-39,17,15,wood);
+        oval(x,-32,6,6,tan);oval(x,-32,5,5,ink);
+        oval(x,-28,5,2,gold);rect(x-3,-29,7,1,sun);
+        roof(x,-39,10,2);beam(x-12,-26,25);
+        line(x,-22,x,-15,deep,2);line(x,-22,x,-16,gold);
+        beam(x-7,-16,15);
+      }
+    }
     roof(0,-21-level*15,16,3);
   }
   function otter(){
     shade(0,0,30);
+    if(level===2){
+      // A tidal pool edged by reeds and two short timber jetties.
+      oval(0,4,43,11,moss);oval(0,4,41,10,teal);oval(0,5,37,8,aqua);
+      for(let i=0;i<21;i++)rect(rand(58)-29,3+rand(9),2+rand(6),1,i%3?'#86dacc':'#ebf6be');
+      for(const dir of [-1,1]){
+        const x=dir*33;
+        for(let j=-2;j<=2;j++){
+          line(x+j*3,0,x+j*5,-12-rand(9),moss,2);
+          line(x+j*3,0,x+j*5,-10-rand(5),leaf);
+        }
+        for(let j=0;j<4;j++)beam(x-10,-6+j*4,21);
+        post(x+dir*9,9,13);post(x-dir*9,9,12);
+        if(dir===1)bed(x,-2);
+      }
+    }
     for(let i=0;i<10;i++){
       const a=i*Math.PI/9,x=round(Math.cos(a)*20),y=-4-round(Math.sin(a)*16);
       oval(x,y,8,7,ink);oval(x,y,7,6,'#435249');
@@ -570,6 +630,26 @@ function paint(c,id,level){
       rect(x,-23,5,6,deep);rect(x,-22,4,4,[orange,leaf,gold][i]);rect(x,-24,4,1,gold);
     }
     basket(22,2);
+    if(workshop&1){
+      // Tool rack, shell blades and a riveted bark guard.
+      post(-42,0,32);post(-29,0,32);beam(-46,-32,21);beam(-46,-19,21);
+      for(const x of [-41,-36,-31]){
+        rect(x-1,-30,3,11,deep);rect(x,-28,1,8,gold);
+        line(x,-25,x+3,-29,'#f9ebc8',2);
+      }
+      oval(-36,-10,9,10,ink);oval(-36,-10,8,9,gold);oval(-36,-10,6,8,wood);
+      rect(-37,-17,3,15,dark);oval(-36,-10,3,3,tan);rect(-37,-12,2,2,sun);
+    }
+    if(workshop&2){
+      post(41,1,34);beam(24,-34,22);
+      for(const [x,col] of [[28,red],[34,aqua],[40,gold]]){
+        rect(x-1,-33,7,16,deep);rect(x,-33,5,14,col);
+        rect(x+1,-32,1,11,sun);rect(x,-22,5,1,sun);
+        rect(x,-19,1,3,col);rect(x+3,-19,1,3,col);
+      }
+      beam(29,-7,18);
+      for(const x of [31,37,43]){rect(x,-14,4,7,deep);rect(x,-13,4,5,x===37?red:gold)}
+    }
   }
   function trail(){
     shade(0,0,14);post(0,0,42);
@@ -584,6 +664,15 @@ function paint(c,id,level){
   }
   if(!level)site();
   else ({cat,otter,pigeon,craft,expedition:trail})[id]();
+  if(level&&garden){
+    if(id==='cat')planter(level===2?-32:-30,6);
+    if(garden>=2&&id==='craft')planter(35,7);
+    if(garden>=2&&id==='expedition'){planter(-21,4);planter(20,4)}
+    if(garden>=3&&id==='pigeon'){planter(-15,4);planter(15,4)}
+    if(garden>=3&&id==='expedition'){
+      for(const x of [-32,32]){post(x,0,37);beam(x-6,-38,13);lantern(x,-32)}
+    }
+  }
   // Broken canopy shade on the western side, warm rim towards the sea.
   c.globalCompositeOperation='source-atop';
   for(let i=0;i<440;i++){
