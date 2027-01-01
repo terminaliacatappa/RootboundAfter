@@ -1,0 +1,10 @@
+@import url("../ra-05b/room.css");
+#panel{width:min(86%,330px);bottom:6%;padding:12px 14px;gap:9px}
+nav{width:100%;display:flex;align-items:center;justify-content:space-between;gap:4px}
+nav button{width:46px;height:44px;font-size:24px}
+#title{font-size:clamp(16px,5vw,21px);flex:1}
+#tip{font-size:14px;min-height:2.8em;display:grid;align-items:center}
+#foe{font-size:14px}
+#intent{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#start{width:88%}
+@media(max-height:600px){#panel{gap:4px;padding:6px 10px}}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Serapong · Sparring ground</title>
+<link rel="preload" href="../../freddie.glb" as="fetch" crossorigin>
+<link rel="stylesheet" href="../../type.css">
+<link rel="stylesheet" href="room.css">
+</head>
+<body>
+<main>
+<header>
+<div><span id="name">Freddie</span><small id="hp"></small><meter id="health" max="36" value="36"></meter><label>Focus <b id="focus"></b></label></div>
+<button id="pause" aria-label="Pause">II</button>
+<div><span id="foe">Mimosa</span><small id="ehp"></small><meter id="enemy" max="16" value="16"></meter><label id="intent">Thorn</label></div>
+</header>
+<section><canvas width="360" height="420" aria-label="Serapong clearing"></canvas>
+<div id="panel"><nav><button id="prev" aria-label="Previous encounter">&lt;</button><strong id="title">Pandan</strong><button id="next" aria-label="Next encounter">&gt;</button></nav><span id="tip">Step behind the blade sweep.</span><button id="start" disabled>Loading…</button></div>
+</section>
+<footer>
+<div id="pad" aria-label="Drag to move"><i></i></div>
+<button id="guard"><svg viewBox="0 0 36 36"><path d="M18 2L32 8V16Q32 27 18 34Q4 27 4 16V8ZM18 7L9 11V16Q9 24 18 28Z" fill-rule="evenodd"/></svg>Guard</button>
+<button id="interact"><svg viewBox="0 0 32 28"><ellipse cx="5" cy="11" rx="3" ry="4"/><ellipse cx="12" cy="5" rx="3" ry="4.5"/><ellipse cx="20" cy="5" rx="3" ry="4.5"/><ellipse cx="27" cy="11" rx="3" ry="4"/><path d="M7 20Q16 3 25 20Q29 29 18 26Q16 25 14 26Q3 29 7 20"/></svg><span id="verb">Attack</span></button>
+</footer></main>
+<script>setTimeout(()=>{const b=document.querySelector('#start');if(b.disabled){b.disabled=false;b.textContent='Reload';b.onclick=()=>location.reload()}},15000)</script>
+<script src="../../model.js"></script><script src="../../cast.js"></script>
+<script src="../../estate.js"></script><script src="../../battle.js"></script>
+<script type="module" src="room.mjs"></script>
+</body></html>

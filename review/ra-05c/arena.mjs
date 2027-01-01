@@ -27,7 +27,7 @@ import {
 import { MAX_ENEMIES, VARIETY_VERSION, mergeVarietyTuning } from './tuning.mjs';
 import { makeVarietyEnemy, stepVarietyEnemy } from './enemies.mjs';
 import { clearProjectiles, stepProjectiles } from './projectiles.mjs';
-import { collectTelegraphs } from './telegraph.mjs';
+import { collectTelegraphs, refreshAttachedTelegraph, emitTelegraphEnd, makeFernTelegraph, makePitcherTelegraph, makePandanTelegraph } from './telegraph.mjs';
 import { adaptRa05aSnapshot, isRa05aSnapshot } from './compat.mjs';
 
 export {
@@ -181,9 +181,15 @@ export function stepArena(state, input) {
   next.tick += 1;
   const events = [];
   stepPartyPhase(next, parsed, events);
-  for (const enemy of next.enemies) stepVarietyEnemy(next, enemy, events);
+  for (const [i, enemy] of next.enemies.entries()) {
+    if (state.enemies[i].ai === 'telegraph' && enemy.defeated) {
+      emitTelegraphEnd(next, enemy, events, 'cancelled');
+    }
+    stepVarietyEnemy(next, enemy, events);
+  }
   stepProjectiles(next, previousParty, events);
   finishArenaTick(next, events);
+  for (const enemy of next.enemies) refreshAttachedTelegraph(enemy);
   if (next.outcome !== null) clearProjectiles(next);
   return { state: next, events };
 }
@@ -226,7 +232,20 @@ function validateProjectile(projectile, state, seen) {
   requireValid(Array.isArray(projectile.hitIds));
   requireValid(new Set(projectile.hitIds).size === projectile.hitIds.length);
   requireValid(projectile.hitIds.every((id) => state.party.some((member) => member.id === id)));
-  requireValid(state.enemies.some((enemy) => enemy.id === projectile.sourceActorId));
+  const source = findActorById(state.enemies, projectile.sourceActorId);
+  const t = state.enemyTuning;
+  requireValid(source?.kind === 'fern' && projectile.damage === source.attack);
+  requireValid(validId(projectile.id, 'proj', state.nextProjectileId));
+  requireValid(validId(projectile.sourceAttackId, 'atk', state.nextAttackId));
+  requireValid(projectile.radius === t.fernProjectileRadius && projectile.remainingLifetime > 0 &&
+    projectile.remainingLifetime <= t.fernProjectileLifetimeTicks);
+  requireValid(Math.abs(Math.hypot(projectile.vx, projectile.vy) - t.fernProjectileSpeed) < 1e-7);
+}
+
+function validId(id, prefix, next) {
+  if (typeof id !== 'string') return false;
+  const number = Number(id.slice(prefix.length + 1));
+  return isCount(number) && number > 0 && number < next && id === prefix + '-' + number;
 }
 
 function validateTelegraph(enemy, state) {
@@ -235,7 +254,7 @@ function validateTelegraph(enemy, state) {
     requireValid(isPlainArenaObject(telegraph));
     requireValid(telegraph.move === enemy.move);
     requireValid(telegraph.actorId === enemy.id);
-    requireValid(isNonBlankString(telegraph.attackId));
+    requireValid(telegraph.attackId === enemy.attackId && validId(enemy.attackId, 'atk', state.nextAttackId));
     requireValid(telegraph.attackName === enemy.move);
     requireValid(['circle', 'sector', 'strike', 'fan'].includes(telegraph.shape));
     requireValid(findActorById(state.party, telegraph.targetId));
@@ -246,24 +265,20 @@ function validateTelegraph(enemy, state) {
     requireValid(isCount(telegraph.remainingTicks) && isCount(telegraph.totalTicks));
     requireValid(telegraph.remainingTicks <= telegraph.totalTicks);
     if (enemy.ai === 'telegraph') requireValid(telegraph.remainingTicks === enemy.aiTicks);
-    if (telegraph.shape === 'circle') {
-      requireValid(enemy.kind === 'mimosa');
-      requireValid(telegraph.radius === state.tuning.thornRadius);
+    if (enemy.kind === 'mimosa') {
+      requireValid(telegraph.shape === 'circle' && telegraph.radius === state.tuning.thornRadius);
       requireValid(telegraph.totalTicks === state.tuning.enemyTelegraphTicks);
-    } else if (telegraph.shape === 'sector') {
-      requireValid(enemy.kind === 'pandan');
-      requireValid(isFiniteNumber(telegraph.dirX) && isFiniteNumber(telegraph.dirY));
-      requireValid(telegraph.range === state.enemyTuning.pandanSweepRange);
-      requireValid(telegraph.halfAngle === state.enemyTuning.pandanArcRadians / 2);
-    } else if (telegraph.shape === 'strike') {
-      requireValid(enemy.kind === 'pitcher');
-      requireValid(isFiniteNumber(telegraph.dirX) && isFiniteNumber(telegraph.dirY));
-      requireValid(telegraph.range === state.enemyTuning.pitcherStrikeRange);
-      requireValid(telegraph.width === state.enemyTuning.pitcherStrikeWidth);
     } else {
-      requireValid(enemy.kind === 'fern');
-      requireValid(Array.isArray(telegraph.rays) && telegraph.rays.length === state.enemyTuning.fernProjectileCount);
-      requireValid(telegraph.spreadRadians === state.enemyTuning.fernProjectileSpread);
+      const build = {pandan: makePandanTelegraph, pitcher: makePitcherTelegraph, fern: makeFernTelegraph}[enemy.kind];
+      const target = {id:telegraph.targetId, x:telegraph.targetX, y:telegraph.targetY};
+      const expected = build(enemy, target, state.enemyTuning, enemy.attackId);
+      expected.remainingTicks = enemy.aiTicks;
+      for (const key of Object.keys(expected)) {
+        if (key === 'rays') {
+          requireValid(Array.isArray(telegraph.rays) && telegraph.rays.length === expected.rays.length);
+          expected.rays.forEach((ray,i) => requireValid(Object.keys(ray).every(k => telegraph.rays[i]?.[k] === ray[k])));
+        } else requireValid(telegraph[key] === expected[key]);
+      }
     }
     return;
   }
@@ -281,11 +296,12 @@ export function restoreArena(snapshot) {
     ...restored,
     startingFocus: restored.party.map((actor) => actor.focus),
   });
-  requireValid(initial.playerId === restored.playerId || restored.party.some((member) => member.id === restored.playerId));
+  requireValid(initial.playerId === restored.playerId && restored.outcome === initial.outcome && restored.enemyVariety === true);
   requireValid(typeof restored.enemyAi === 'boolean' && restored.rng.state >>> 0 === restored.rng.state);
   requireValid(Object.keys(initial.tuning).every((key) => has(restored.tuning, key)));
   requireValid(Object.keys(initial.enemyTuning).every((key) => has(restored.enemyTuning, key)));
   requireValid(Object.keys(initial.latches).every((key) => typeof restored.latches[key] === 'boolean'));
+  requireValid(!restored.outcome || !restored.projectiles.length);
   const templates = allActors(initial);
   allActors(restored).forEach((actor, index) => {
     const base = templates[index];
@@ -300,7 +316,7 @@ export function restoreArena(snapshot) {
         requireValid(actor[key] === base[key]);
       }
     }
-    requireValid(isFiniteNumber(actor.x) && isFiniteNumber(actor.y));
+    requireValid(actor.x === base.x && actor.y === base.y && actor.defeated === base.defeated);
     requireValid(isCount(actor.hp) && actor.hp <= actor.maxHp);
     requireValid(Array.isArray(actor.swingHits) && new Set(actor.swingHits).size === actor.swingHits.length);
     if (actor.side === 'party') {

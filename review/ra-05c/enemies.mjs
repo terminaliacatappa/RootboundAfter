@@ -176,16 +176,12 @@ function approachOrHold(state, enemy, target, spec) {
       moveEnemy(enemy, target.x - enemy.x, target.y - enemy.y, spec.moveSpeed, state.tuning);
       return false;
     }
-    if (dist < state.enemyTuning.fernMinFireDistance) {
+    if (dist < Math.max(state.enemyTuning.fernMinFireDistance, spec.preferredDistance - state.enemyTuning.fernRetreatSlack)) {
       const beforeX = enemy.x;
       const beforeY = enemy.y;
       moveEnemy(enemy, enemy.x - target.x, enemy.y - target.y, spec.moveSpeed, state.tuning);
       const moved = hypot(enemy.x - beforeX, enemy.y - beforeY) > 1e-6;
       return !moved;
-    }
-    if (dist < spec.preferredDistance - state.enemyTuning.fernRetreatSlack) {
-      moveEnemy(enemy, enemy.x - target.x, enemy.y - target.y, spec.moveSpeed, state.tuning);
-      return false;
     }
     if (dist > spec.preferredDistance + state.enemyTuning.fernRetreatSlack) {
       moveEnemy(enemy, target.x - enemy.x, target.y - enemy.y, spec.moveSpeed, state.tuning);
@@ -232,7 +228,11 @@ export function stepVarietyEnemy(state, enemy, events) {
   if (enemy.invulnTicks > 0) enemy.invulnTicks -= 1;
 
   if (!actorIsLiving(enemy)) {
-    if (enemy.ai === 'attack' && enemy.attackTicks > 0 && enemy.kind !== 'fern') {
+    if (enemy.ai === 'attack' && enemy.kind === 'fern') {
+      // Released spores have their own lifetime. Retire the firing pose now.
+      emitTelegraphEnd(state, enemy, events, 'resolved');
+      enemy.attackTicks = 0;
+    } else if (enemy.ai === 'attack' && enemy.attackTicks > 0) {
       resolveVarietyHits(state, enemy, events);
       enemy.attackTicks -= 1;
       if (enemy.attackTicks <= 0) {
@@ -330,7 +330,7 @@ export function makeVarietyEnemy(entry, index, count, arenaTuning, varietyTuning
   const spread = Math.min(arenaTuning.arenaWidth - arenaTuning.enemyRadius * 2, 56 * Math.max(1, count - 1));
   const startX = arenaTuning.arenaWidth / 2 - spread / 2;
   const defaultX = count === 1 ? arenaTuning.arenaWidth / 2 : startX + (spread * index) / (count - 1);
-  const defaultY = Math.min(arenaTuning.arenaHeight - arenaTuning.enemyRadius, 56 + (index % 2) * 8);
+  const defaultY = count === 1 && kind === 'mimosa' ? 96 : Math.min(arenaTuning.arenaHeight - arenaTuning.enemyRadius, 56 + (index % 2) * 8);
   const x = Object.prototype.hasOwnProperty.call(entry, 'x') ? entry.x : defaultX;
   const y = Object.prototype.hasOwnProperty.call(entry, 'y') ? entry.y : defaultY;
   if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y)) {
@@ -340,7 +340,7 @@ export function makeVarietyEnemy(entry, index, count, arenaTuning, varietyTuning
   if (typeof radius !== 'number' || !Number.isFinite(radius) || radius <= 0) {
     throw new RangeError('Invalid enemy radius');
   }
-  const idle = varietyTuning.enemyIdleTicks + index * varietyTuning.attackStaggerTicks;
+  const idle = (kind === 'mimosa' ? arenaTuning.enemyIdleTicks : varietyTuning.enemyIdleTicks) + index * varietyTuning.attackStaggerTicks;
   const actor = {
     id,
     side: 'enemy',

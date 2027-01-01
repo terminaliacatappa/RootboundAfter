@@ -69,8 +69,12 @@ export function circleHitsSector(target, originX, originY, dirX, dirY, range, ha
   const facing = normalize(dirX, dirY);
   if (facing.mag <= AIM_EPSILON) return false;
   const delta = Math.abs(angleDelta(angleOf(dx, dy), angleOf(facing.x, facing.y)));
-  const extra = Math.asin(clamp(target.radius / dist, 0, 1));
-  return delta <= halfAngle + extra + 1e-12;
+  if (delta <= halfAngle) return true;
+  // Outside the angular span the closest point is on a finite radial edge.
+  // A tangent to the infinite ray can land beyond the tip of the blade.
+  const offset = delta - halfAngle;
+  const along = clamp(dist * Math.cos(offset), 0, range);
+  return hypot(dist * Math.cos(offset) - along, dist * Math.sin(offset)) <= target.radius + 1e-12;
 }
 
 // Pitcher Drain: capsule along the locked direction.

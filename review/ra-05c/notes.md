@@ -159,3 +159,14 @@ version 1 Mimosa snapshots and upgrades them. Production saves are untouched.
 4. Projectile motion, swept hits, expiry.
 5. Body separation and arena clamps.
 6. Outcome. Terminal arenas discard leftover projectiles.
+
+## Codex review
+
+RA-05A remains the v1 Mimosa entry point. RA-05C provides v2 and its adapter.
+Import geometry, projectile and compatibility helpers from their individual
+modules. Attached warnings follow the body after separation while aim stays
+locked. The finite blade edges count only actual circle intersections.
+Defeated ferns stop firing. Released spores survive until expiry or terminal
+settlement. Their own hit and expiry events replace a generic attack miss.
+A capped Drain may report zero healing, which the practice UI suppresses.
+Tuning remains experimental.
