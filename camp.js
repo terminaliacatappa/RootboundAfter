@@ -98,9 +98,9 @@ function resultIdentity(save){
 window.createCamp=function(options={}){
  const {root,hero,battle,refresh=()=>{},runtime,adapter,combat,startingFocus}=options;
  const bound=resolveRuntime(runtime,adapter);
- // RA-04H injected camps omit startingFocus and combat, and keep expedition
- // writes guarded. RA-04I connects those writes when either extra is supplied.
- const expeditionBound=expeditionRuntimeReady(bound)&&(Object.hasOwn(options,'startingFocus')||!!combat);
+ // A Focus policy alone cannot present an encounter.
+ const expeditionBound=expeditionRuntimeReady(bound)&&typeof combat?.present==='function';
+ const renderedFocus=new Map();
  let s,saveReadable=true,snapshotView=null,presentation=null,renderedGeneration,renderedRev;
  if(!bound)s=load();
  const lifetime=bound?new AbortController():null;
@@ -195,8 +195,13 @@ window.createCamp=function(options={}){
    if(value&&typeof value.then==='function'){value.then(()=>{},()=>{});return undefined}
    return value
  }
- function focusReady(context){
-   return resolveStartingFocus(context)!==undefined
+ function branchFocus(kind,branch){
+   const key=kind+':'+branch;
+   if(!renderedFocus.has(key)){
+     const value=resolveStartingFocus({kind,branch,step:s.run.step,save:cloneSave(s),mode:snapshotView.mode});
+     renderedFocus.set(key,value==null?undefined:cloneSave(value))
+   }
+   return renderedFocus.get(key)
  }
  function canDepart(){
    return expeditionBound&&canWrite()&&!s.run&&snapshotView?.mode!=='retry'&&snapshotView?.mode!=='resume'&&snapshotView?.mode!=='settle'
@@ -207,11 +212,11 @@ window.createCamp=function(options={}){
  function canRetreat(){
    return expeditionBound&&canWrite()&&snapshotView?.mode==='route'&&s.run&&s.run.pending!==true
  }
- function canStartCombat(){
-   return canVisitRoute()&&focusReady({kind:'start',step:s.run?.step,save:s})
+ function canStartCombat(branch){
+   return canVisitRoute()&&branchFocus('start',branch)!=null
  }
- function canRetryEncounter(){
-   return expeditionBound&&canWrite()&&snapshotView?.mode==='retry'&&s.run?.pending===true&&focusReady({kind:'retry',step:s.run?.step,save:s})
+ function canRetryEncounter(branch){
+   return expeditionBound&&canWrite()&&snapshotView?.mode==='retry'&&s.run?.pending===true&&branchFocus('retry',branch)!=null
  }
  function canResumeEncounter(){
    return expeditionBound&&canWrite()&&snapshotView?.mode==='resume'&&s.run?.checkpoint
@@ -231,11 +236,11 @@ window.createCamp=function(options={}){
      if(!canVisitRoute()||s.run.step!==+a)return true;
      const stop=s.run.stops?.[+a]?.[+b];
      if(!stop)return true;
-     return stop.enemies?(!canStartCombat()):false
+     return stop.enemies?(!canStartCombat(+b)):false
    }
    if(name==='retreat'||(name==='go'&&a==='leave'))return !canRetreat();
    if(name==='again')return !canDismissReport();
-   if(name==='retry')return !canRetryEncounter();
+   if(name==='retry')return !canRetryEncounter(+b);
    if(name==='resume')return !canResumeEncounter();
    if(name==='ack')return !canAcknowledge();
    return false
@@ -420,7 +425,7 @@ window.createCamp=function(options={}){
      (r.bonus?.length?note(r.bonus.join(' · ')):'')+
      heading(fork.length===1?'Last crossing':'Choose a route')+
      fork.map((o,i)=>card('<div><strong>'+o.name+'</strong>'+note(effect(o))+cost(o.loot,false)+'</div>',btn('route:'+r.step+':'+i,o.enemies?'Battle':'Visit',false,'cp-gold'))).join('')+
-     (bound&&!focusReady({kind:'start',step:r.step,save:s})&&fork.some(o=>o.enemies)?note('Starting Focus must be supplied before a battle can begin.'):'')+
+     (expeditionBound&&fork.some((o,i)=>o.enemies&&branchFocus('start',i)==null)?note('Starting Focus must be supplied before a battle can begin.'):'')+
      btn('go:leave','Retreat',false,'cp-wide')
  }
  function retryEncounter(r){
@@ -433,7 +438,7 @@ window.createCamp=function(options={}){
      (r.bonus?.length?note(r.bonus.join(' · ')):'')+
      heading('Encounter interrupted')+
      note(legacy?'Choose the interrupted route to retry this encounter.':'Retry this encounter from the saved boundary.')+
-     (focusReady({kind:'retry',step:r.step,save:s})?'':note('Starting Focus must be supplied before a battle can begin.'))+
+     (choices.every(([,i])=>branchFocus('retry',i)!=null)?'':note('Starting Focus must be supplied before a battle can begin.'))+
      choices.map(([o,i])=>o?card('<div><strong>'+esc(o.name)+'</strong>'+note(effect(o))+'</div>',btn('retry:'+r.step+':'+i,'Retry',false,'cp-gold')):'').join('')
  }
  function resumeEncounter(r){
@@ -442,7 +447,7 @@ window.createCamp=function(options={}){
      routeBar(r)+miniParty(r.party)+
      heading('Battle saved')+
      note('Resume the committed encounter. This does not restart the fight.')+
-     note('Checkpoint '+(cp.id||'')+' · turn '+(cp.seq??''))+
+     note('Checkpoint '+esc(cp.id||'')+' · turn '+(cp.seq??''))+
      btn('resume','Resume encounter',false,'cp-wide cp-gold')
  }
  function pendingSettlement(r){
@@ -585,8 +590,11 @@ window.createCamp=function(options={}){
    else if(section==='leave'||section==='report')section='camp'
  }
  function handoffCombat(kind,extra={}){
+   if(dead||!canWrite()||!expeditionBound)return null;
    const snap=bound.getCommittedSnapshot();
-   const save=snap.save||s;
+   if(snap.generation!==snapshotView.generation||snap.rev!==snapshotView.rev||
+      snap.mode!==(kind==='settle'?'settle':'resume')||!snap.save?.run?.checkpoint)return null;
+   const save=snap.save;
    combatHandoff={
      kind,
      generation:snap.generation,
@@ -607,7 +615,8 @@ window.createCamp=function(options={}){
  }
  async function dismissReportThen(tokens,next){
    if(!s.report){next();return true}
-   if(!expeditionBound||!tokens){adoptSnapshot();display();return false}
+   if(!expeditionBound||presentation?.readOnly){next();return true}
+   if(!tokens||!canDismissReport()){adoptSnapshot();display();return false}
    const result=await bound.dismissReport({generation:tokens.generation,rev:tokens.rev});
    adoptSnapshot();
    if(result?.status==='ok'&&!s.report){next();refresh();return true}
@@ -618,6 +627,8 @@ window.createCamp=function(options={}){
  async function commitExpedition(act,a,b,tokens,target){
    if(!expeditionBound){adoptSnapshot();display();return}
    if(!tokens){adoptSnapshot();message='';display();return}
+   const current=adoptSnapshot();
+   if(tokens.generation!==current.generation||tokens.rev!==(current.rev??0)||!canWrite())return;
    const input={generation:tokens.generation,rev:tokens.rev};
    if(act==='depart'){
      if(!canDepart()){adoptSnapshot();display();return}
@@ -641,7 +652,7 @@ window.createCamp=function(options={}){
    }
    if(act==='retry'){
      const step=+a,branch=+b;
-     if(!canRetryEncounter()||s.run.step!==step){adoptSnapshot();display();return}
+     if(!canRetryEncounter(+b)||s.run.step!==step){adoptSnapshot();display();return}
      return startInjectedBattle(step,branch,input,'retry')
    }
    if(act==='resume'){
@@ -679,8 +690,8 @@ window.createCamp=function(options={}){
    }
  }
  async function startInjectedBattle(step,branch,input,kind){
-   const focus=resolveStartingFocus({kind,step,branch,save:s,mode:snapshotView.mode});
-   if(focus===undefined){
+   const focus=branchFocus(kind,branch);
+   if(focus==null){
      message='Starting Focus must be supplied before a battle can begin.';
      display();
      return
@@ -833,7 +844,7 @@ window.createCamp=function(options={}){
  }
  function display(keep=false){
    if(dead||root.hidden)return;
-   if(bound){adoptSnapshot();captureRenderTokens()}
+   if(bound){adoptSnapshot();captureRenderTokens();renderedFocus.clear()}
    const top=keep?root.querySelector('.cp-body')?.scrollTop||0:0;
    const left=keep?root.querySelector('.cp-pick')?.scrollLeft||0:0;
    const page=section==='camp';
@@ -944,7 +955,11 @@ window.createCamp=function(options={}){
    getHomes:()=>{if(bound)adoptSnapshot();return {...s.homes}},
    hasRun:()=>{if(bound)adoptSnapshot();return !!s.run},
    getPresentation:()=>{if(bound)adoptSnapshot();return presentation},
-   getCombatHandoff:()=>combatHandoff?cloneSave(combatHandoff):null,
+   getCombatHandoff:()=>{
+     if(!combatHandoff||dead)return null;
+     const snap=bound.getCommittedSnapshot();
+     return !snap.suspended&&snap.presentation?.writable!==false&&snap.generation===combatHandoff.generation&&snap.rev===combatHandoff.rev?cloneSave(combatHandoff):null
+   },
    destroy(){
      dead=true;lifetime?.abort();clearInterval(timer);root.removeEventListener('click',click);window.removeEventListener('keydown',back,true);
      root.hidden=true;root.replaceChildren()

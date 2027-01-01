@@ -2,10 +2,10 @@
 
 Authority: approved RA-04F runtime, RA-04D route rules, RA-04H injected camp UI.
 Default play remains on legacy `camp.js`. Runtime-backed expedition UI is opt-in
-only through explicit `createCamp({ runtime, startingFocus })` or
-`createCamp({ runtime, combat })`. A RA-04H injected camp that passes only
-`runtime` keeps the previous expedition guard, so the existing 444 tests stay
-valid. No production writable flag was added. RA-04G diagnostic stays
+only through an explicit runtime and a callable `combat.present`.
+Starting and retrying a battle additionally require explicit Focus. The policy
+receives a cloned save and the displayed step and branch. Resume reads the checkpoint.
+No production writable flag was added. RA-04G diagnostic stays
 read-only and still skips `createCamp`. Starting Focus is never defaulted.
 
 ## Expedition action mapping
@@ -69,13 +69,10 @@ Writable injected expedition UI is demonstrated only with disposable storage in
 `review/ra-04i/` tests and `review/ra-04i/harness.html`. Default `play/` still
 creates the legacy camp.
 
-## Decisions requiring approval
+## Reviewed integration boundaries
 
-1. Whether injected `{ runtime }` alone should connect expedition writes.
-   This patch keeps the RA-04H guard unless `startingFocus` or `combat` is
-   also supplied, because existing RA-04H tests lock that guard and cannot
-   be edited here.
-2. Starting Focus and between-battle Focus retention remain owner decisions.
-3. RA-04J still needs to adapt the combat renderer to the handoff contract.
-4. Whether `play/game.js` may later inject the runtime. This patch does not
-   change that file.
+A runtime alone leaves expedition writes guarded. Stale Resume controls must
+be rendered again after restoration. A read-only report may be closed locally
+without removing it from storage. Writable report exits require a committed
+dismissal. Starting Focus and retention remain owner decisions. RA-04J may
+use the handoff in isolation. Production injection requires separate review.
