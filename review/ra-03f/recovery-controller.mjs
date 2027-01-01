@@ -156,13 +156,21 @@ function sameValue(a, b) {
   return keysA.every((key) => Object.prototype.hasOwnProperty.call(b, key) && sameValue(a[key], b[key]));
 }
 
-function receiptsValue(save) {
-  if (!isPlainObject(save) || !Object.prototype.hasOwnProperty.call(save, 'settlementReceipts')
-    || save.settlementReceipts === undefined) {
-    return undefined;
-  }
-  return save.settlementReceipts;
+function isSaveData(value, ancestors = new Set()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (ancestors.has(value)) return false;
+  if (Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (keys.length !== value.length || keys.some((key,i) => key !== String(i))) return false;
+  } else if (!isPlainObject(value)) return false;
+  ancestors.add(value);
+  const valid = Object.values(value).every(child => isSaveData(child, ancestors));
+  ancestors.delete(value);
+  return valid;
 }
+
+const editableFields = new Set(['wallet', 'homes', 'units', 'party', 'birdForm']);
 
 /**
  * Ordinary camp edits may change idle/route camp fields only. They must not
@@ -178,28 +186,29 @@ function receiptsValue(save) {
  * controller methods.
  */
 function ordinaryCampProtection(base, proposed, { creating }) {
-  if (!isPlainObject(proposed)) return 'proposed-not-object';
-  if (Object.prototype.hasOwnProperty.call(proposed, 'rev') && proposed.rev !== undefined) {
-    const baseRev = creating ? 0 : (isCount(base?.rev) ? base.rev : 0);
-    if (proposed.rev !== baseRev) return 'revision-not-owned';
+  if (!isPlainObject(proposed) || !isSaveData(proposed)) return 'proposed-invalid';
+  if (creating && (base.run != null || base.report != null || base.count !== 0 || base.wins !== 0
+    || (base.rev ?? 0) !== 0 || (base.settlementReceipts?.length ?? 0) !== 0)) {
+    return 'initial-camp-invalid';
   }
-  if (creating) {
-    if (proposed.run != null) return 'protected-run-changed';
-  } else if (!sameValue(proposed.run ?? null, base.run ?? null)) {
-    return 'protected-run-changed';
+  // Protect the factory snapshot exactly as we protect an existing save.
+  for (const key of new Set([...Object.keys(base), ...Object.keys(proposed)])) {
+    if (editableFields.has(key) || sameValue(base[key], proposed[key])) continue;
+    if (key === 'rev') return 'revision-not-owned';
+    if (key === 'run') return 'protected-run-changed';
+    return 'protected-field-changed';
   }
-  if (!sameValue(receiptsValue(proposed) ?? null, creating ? (receiptsValue(proposed) ?? null) : (receiptsValue(base) ?? null))) {
-    if (!creating) return 'protected-receipts-changed';
+  for (const key of ['units', 'wallet', 'homes']) {
+    if (!isPlainObject(base[key]) || !isPlainObject(proposed[key])
+      || Object.keys(base[key]).some(id => !Object.hasOwn(proposed[key], id))) {
+      return 'camp-record-missing';
+    }
   }
-  if (!creating) {
-    if ((proposed.wins ?? 0) !== (base.wins ?? 0)) return 'protected-wins-changed';
-    if ((proposed.count ?? 0) !== (base.count ?? 0)) return 'protected-count-changed';
-  } else if (proposed.wins != null && proposed.wins !== 0) {
-    return 'protected-wins-changed';
-  }
-  const run = proposed.run;
-  if (isPlainObject(run) && (run.pending === true || run.checkpoint != null || run.battleStart != null || run.branch != null)) {
-    return 'protected-checkpoint-changed';
+  if (!isPlainObject(proposed.units.hero) || !Object.values(proposed.units).every(isPlainObject)
+    || !Array.isArray(proposed.party) || !proposed.party.includes('hero') || proposed.party.length > 4
+    || new Set(proposed.party).size !== proposed.party.length
+    || proposed.party.some(id => !isNonBlankString(id) || !Object.hasOwn(proposed.units,id))) {
+    return 'camp-party-invalid';
   }
   return null;
 }
@@ -409,28 +418,17 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
     return null;
   }
 
-  function resolveFactory(input) {
-    if (typeof input?.createInitial === 'function') return input.createInitial;
-    if (typeof createInitialCamp === 'function') return createInitialCamp;
-    return null;
-  }
-
-  function applySyncCallback(callback, draft, thrownReason) {
-    let result;
-    try {
-      result = callback(draft);
-    } catch {
-      return { ok: false, reason: thrownReason };
-    }
-    if (isThenable(result)) return { ok: false, reason: 'async-mutation-rejected' };
-    if (result === undefined) return { ok: true, value: draft };
-    if (!isPlainObject(result)) return { ok: false, reason: 'proposed-not-object' };
-    return { ok: true, value: result };
+  function asyncResult(value) {
+    if (!isThenable(value)) return false;
+    // Observe rejected promises from accidental async callbacks.
+    if (value instanceof Promise) value.catch(() => {});
+    return true;
   }
 
   /**
    * Controller-owned ordinary camp mutation.
-   * Requires the rendered generation and expected revision.
+   * Requires the rendered generation and expected revision. Mutate the supplied
+   * draft synchronously and return undefined or the same draft. No replacements.
    * First-save creation is allowed only after a confirmed missing key.
    */
   async function commitCampChange(options) {
@@ -438,6 +436,7 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
     if (blocked) return blocked;
     if (typeof options.mutate !== 'function') return snapshot('invalid', 'mutation-required');
 
+    if (Object.hasOwn(options, 'createInitial')) return snapshot('invalid', 'factory-override-forbidden');
     const creating = readInfo?.status === 'missing';
     const token = generation;
     writing = true;
@@ -445,15 +444,15 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
     try {
       let base;
       if (creating) {
-        const factory = resolveFactory(options);
+        const factory = createInitialCamp;
         if (!factory) return snapshot('invalid', 'initial-camp-factory-required');
         let produced;
         try {
           produced = factory();
+          if (asyncResult(produced)) return snapshot('invalid', 'async-mutation-rejected');
         } catch {
           return snapshot('invalid', 'initial-camp-factory-threw');
         }
-        if (isThenable(produced)) return snapshot('invalid', 'async-mutation-rejected');
         if (!isPlainObject(produced)) return snapshot('invalid', 'initial-camp-invalid');
         try {
           base = clone(produced);
@@ -475,18 +474,23 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
         return snapshot('invalid', 'proposed-invalid');
       }
 
-      const applied = applySyncCallback(options.mutate, draft, 'mutation-threw');
-      if (!applied.ok) return snapshot('invalid', applied.reason);
-
       let proposed;
       try {
-        proposed = clone(applied.value);
+        const result = options.mutate(draft);
+        if (asyncResult(result)) return snapshot('invalid', 'async-mutation-rejected');
+        if (result !== undefined && result !== draft) {
+          return snapshot('invalid', isPlainObject(result) ? 'replacement-forbidden' : 'proposed-not-object');
+        }
+      } catch {
+        return snapshot('invalid', 'mutation-threw');
+      }
+      try {
+        proposed = clone(draft);
+        const protection = ordinaryCampProtection(base, proposed, { creating });
+        if (protection) return snapshot('invalid', protection);
       } catch {
         return snapshot('invalid', 'proposed-invalid');
       }
-
-      const protection = ordinaryCampProtection(base, proposed, { creating });
-      if (protection) return snapshot('invalid', protection);
 
       const checked = validateCheckpoint(proposed);
       if (!checked.valid || (checked.mode !== 'idle' && checked.mode !== 'route')) {
@@ -499,6 +503,7 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
         return snapshot('invalid', 'proposed-mode-changed');
       }
 
+      if (generation !== token || !loaded) return snapshot('stale', 'session-invalid');
       persistStarted = true;
       const outcome = await persist(proposed);
       if (!outcome.ok) return persistFailure(outcome);
