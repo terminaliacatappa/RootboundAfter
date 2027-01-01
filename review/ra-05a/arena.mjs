@@ -1,6 +1,8 @@
 // Rootbound After - RA-05A real-time combat simulation prototype.
 // Pure, deterministic, 60 Hz. No renderer, DOM, audio, storage or production
 // integration. Never mutates caller-owned state. Seeded randomness only.
+// RA-05C exports party-phase helpers so mixed encounters can reuse this
+// engine. createArena remains Mimosa-only.
 
 import { nextFocus, FOCUS_MAX } from '../ra-02/focus.mjs';
 import { ENEMIES } from '../ra-03d/enemies.mjs';
@@ -881,16 +883,9 @@ function canAct(actor) {
   return living(actor) && !actor.guarding && actor.recoveryTicks === 0 && actor.attackTicks === 0;
 }
 
-export function stepArena(state, input) {
-  assertState(state);
-  const next = clone(state);
-  if (next.paused || next.outcome !== null) {
-    return { state: next, events: [] };
-  }
-
-  const parsed = readArenaInput(input);
-  next.tick += 1;
-  const events = [];
+// RA-05C reuse: party timers, player control and opening-swing resolution.
+// Mimosa-only stepArena keeps the same order and outcomes.
+export function stepPartyPhase(next, parsed, events) {
   const player = byId(next.party, next.playerId);
 
   const attackEdge = parsed.attackPressed && !next.latches.attackPressed;
@@ -932,12 +927,101 @@ export function stepArena(state, input) {
       emitAttackMiss(next, player, events, { move: 'Claw swipe' });
     }
   }
+}
 
-  for (const enemy of next.enemies) stepEnemy(next, enemy, events);
-
+export function finishArenaTick(next, events) {
   resolveCollisions(next);
   selectSurvivor(next);
   settleOutcome(next, events);
+}
+
+export function stepMimosaEnemy(state, enemy, events) {
+  stepEnemy(state, enemy, events);
+}
+
+export function applyArenaDamage(state, source, target, raw, events) {
+  return applyDamage(state, source, target, raw, events);
+}
+
+export function nearestLivingActor(from, candidates) {
+  return nearestLiving(from, candidates);
+}
+
+export function faceActorToward(actor, x, y) {
+  faceToward(actor, x, y);
+}
+
+export function clampActorToArena(actor, tuning) {
+  clampToArena(actor, tuning);
+}
+
+export function actorIsLiving(actor) {
+  return living(actor);
+}
+
+export function findActorById(actors, id) {
+  return byId(actors, id);
+}
+
+export function makeArenaPartyActor(member, index, count, focus, tuning) {
+  return makePartyActor(member, index, count, focus, tuning);
+}
+
+export function readArenaFocusFixture(startingFocus, party) {
+  return readFocusFixture(startingFocus, party);
+}
+
+export function assertUniqueActorIds(actors) {
+  assertUniqueIds(actors);
+}
+
+export function cloneArenaState(value) {
+  return clone(value);
+}
+
+export function isPlainArenaObject(value) {
+  return isPlainObject(value);
+}
+
+export function arenaHasKey(object, key) {
+  return has(object, key);
+}
+
+export function isNonBlankArenaString(value) {
+  return isNonBlankString(value);
+}
+
+export function isFiniteArenaNumber(value) {
+  return isFiniteNumber(value);
+}
+
+export function isArenaCount(value) {
+  return isCount(value);
+}
+
+export function isPositiveArenaCount(value) {
+  return isPositiveCount(value);
+}
+
+export function emitArenaAttackMiss(state, actor, events, extra = {}) {
+  emitAttackMiss(state, actor, events, extra);
+}
+
+export function stepArena(state, input) {
+  assertState(state);
+  const next = clone(state);
+  if (next.paused || next.outcome !== null) {
+    return { state: next, events: [] };
+  }
+
+  const parsed = readArenaInput(input);
+  next.tick += 1;
+  const events = [];
+  stepPartyPhase(next, parsed, events);
+
+  for (const enemy of next.enemies) stepEnemy(next, enemy, events);
+
+  finishArenaTick(next, events);
   return { state: next, events };
 }
 
