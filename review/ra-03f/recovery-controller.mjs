@@ -6,6 +6,13 @@
 import { validateCheckpoint } from '../ra-03d/checkpoint.mjs';
 import { createBattleCheckpoint, resolveAction, chooseEnemyIntent } from '../ra-03e/combat.mjs';
 import { settleResult } from '../ra-03c/settlement.mjs';
+import {
+  departExpedition as applyDepart,
+  visitRouteStop as applyVisit,
+  retreatExpedition as applyRetreat,
+  dismissExpeditionReport as applyDismiss,
+  campPartyEligible,
+} from '../ra-04d/route.mjs';
 
 function isPlainObject(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -177,11 +184,11 @@ const editableFields = new Set(['wallet', 'homes', 'units', 'party', 'birdForm']
  * create, advance, retreat or rewrite an expedition, and they must not touch
  * combat checkpoints, settlement receipts, wins or the expedition counter.
  *
- * Later route transitions (depart, non-combat visit, retreat, and the report
- * dismissal that follows a finished run) are not ordinary camp edits. They
- * will use a separate controller method that is allowed to change `run` and
- * `report` under route-transition checks. That later method still cannot write
- * a combat checkpoint, settle a result, or replace a save wholesale.
+ * Route transitions (depart, non-combat visit, retreat, final non-combat Clear,
+ * and report dismissal) are not ordinary camp edits. They use dedicated
+ * controller methods that may change `run` and `report` under route-transition
+ * checks. Those methods still cannot write a combat checkpoint, settle a
+ * combat result, or replace a save wholesale.
  * Combat start, retry, action confirm and settlement stay on the existing
  * controller methods.
  */
@@ -219,8 +226,21 @@ function ordinaryCampProtection(base, proposed, { creating }) {
  * @param {() => string} options.createRunId
  * @param {() => object} [options.createInitialCamp] Injected first-camp factory.
  *   Used only when storage has positively confirmed the save key is missing.
+ * @param {(save: object) => object[]} [options.createPartySnapshot]
+ *   Trusted builder for the expedition party snapshot. Required for depart.
+ * @param {(partyLength: number) => object[][]} [options.createItinerary]
+ *   Trusted builder for the existing itinerary. Required for depart.
+ * @param {(id: string) => boolean} [options.isEligiblePartyMember]
+ *   Optional override of the camp.js cats-and-visitor eligibility rule.
  */
-export function createRecoveryController({ store, createRunId, createInitialCamp } = {}) {
+export function createRecoveryController({
+  store,
+  createRunId,
+  createInitialCamp,
+  createPartySnapshot,
+  createItinerary,
+  isEligiblePartyMember,
+} = {}) {
   if (!store || typeof store.read !== 'function' || typeof store.commit !== 'function') {
     throw new TypeError('store is required');
   }
@@ -229,6 +249,15 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
   }
   if (createInitialCamp !== undefined && typeof createInitialCamp !== 'function') {
     throw new TypeError('createInitialCamp must be a function');
+  }
+  if (createPartySnapshot !== undefined && typeof createPartySnapshot !== 'function') {
+    throw new TypeError('createPartySnapshot must be a function');
+  }
+  if (createItinerary !== undefined && typeof createItinerary !== 'function') {
+    throw new TypeError('createItinerary must be a function');
+  }
+  if (isEligiblePartyMember !== undefined && typeof isEligiblePartyMember !== 'function') {
+    throw new TypeError('isEligiblePartyMember must be a function');
   }
 
   let committed = null;
@@ -241,6 +270,8 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
   let generation = 0;
   let writing = false;
   let session = null;
+  // Failed departure writes must not reroll a proposed itinerary on retry.
+  let pendingDeparture = null;
 
   function writerState() {
     return store.getStatus?.().writer ?? null;
@@ -418,6 +449,231 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
     return null;
   }
 
+  function routeMutationGuard(input) {
+    if (!isPlainObject(input)) return snapshot('invalid', 'options-malformed');
+    if (input.generation === undefined) return snapshot('invalid', 'generation-required');
+    if (input.generation !== generation) return snapshot('stale', 'session-invalid');
+    if (input.rev === undefined) return snapshot('invalid', 'revision-required');
+    if (input.rev !== expectedRevision()) return snapshot('stale', 'stale-revision');
+    if (writing) return snapshot('rejected', 'write-in-progress');
+    if (!loaded) return snapshot('rejected', 'not-loaded');
+    if (halted) return snapshot('halted', 'reload-required');
+    if (paused) return snapshot('paused', 'save-failed');
+    const status = store.getStatus?.();
+    if (!status?.canWrite || session !== status.sessionId) {
+      return snapshot('rejected', status?.writer === 'unsupported' ? 'web-locks-unavailable' : 'writer-not-owned');
+    }
+    const storageBlock = campStorageBlock();
+    if (storageBlock) return storageBlock;
+    if (readInfo?.status === 'missing' || committed == null) {
+      return snapshot('rejected', 'missing-save');
+    }
+    if (mode === 'retry' || mode === 'resume' || mode === 'settle') {
+      return snapshot('rejected', 'pending-combat');
+    }
+    if (mode === 'future') return snapshot('future', 'future-save-protected');
+    if (mode === 'blocked') return snapshot('blocked', readInfo?.reason ?? 'blocked');
+    return null;
+  }
+
+  function eligibilityFn() {
+    return typeof isEligiblePartyMember === 'function' ? isEligiblePartyMember : campPartyEligible;
+  }
+
+  function callerRewardOverride(input) {
+    return ['loot', 'heal', 'boost', 'amount', 'bag', 'wallet', 'stops', 'party', 'report']
+      .some((key) => Object.hasOwn(input, key));
+  }
+
+  async function persistRoute(proposed, expectedMode, token) {
+    const checked = validateCheckpoint(proposed);
+    if (!checked.valid || checked.mode !== expectedMode) {
+      return { persistStarted: false, reply: snapshot('invalid', checked.reason ?? 'proposed-invalid') };
+    }
+    if (generation !== token || !loaded) {
+      return { persistStarted: false, reply: snapshot('stale', 'session-invalid') };
+    }
+    const outcome = await persist(proposed);
+    if (!outcome.ok) return { persistStarted: true, reply: persistFailure(outcome) };
+    lastEvents = [];
+    pendingDeparture = null;
+    return { persistStarted: true, reply: snapshot('ok', null) };
+  }
+
+  function samePartyIds(a, b) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((id, index) => id === b[index]);
+  }
+
+  function cachedDeparture() {
+    if (!pendingDeparture || !committed) return null;
+    if (pendingDeparture.rev !== expectedRevision()) return null;
+    if (pendingDeparture.count !== committed.count) return null;
+    if (!samePartyIds(pendingDeparture.partyIds, committed.party)) return null;
+    return pendingDeparture;
+  }
+
+  /**
+   * Controller-owned expedition departure.
+   * Requires rendered generation and expected revision. Uses injected trusted
+   * builders for the party snapshot and itinerary. Does not assign run.id.
+   */
+  async function departExpedition(options) {
+    const blocked = routeMutationGuard(options);
+    if (blocked) return blocked;
+    if (callerRewardOverride(options)) return snapshot('invalid', 'caller-route-override-forbidden');
+    if (mode !== 'idle') {
+      return snapshot('rejected', committed?.run ? 'run-already-active' : 'mode-not-idle');
+    }
+    if (committed.run != null) return snapshot('rejected', 'run-already-active');
+    if (typeof createPartySnapshot !== 'function') {
+      return snapshot('invalid', 'party-snapshot-builder-required');
+    }
+    if (typeof createItinerary !== 'function') {
+      return snapshot('invalid', 'itinerary-builder-required');
+    }
+
+    const token = generation;
+    writing = true;
+    let persistStarted = false;
+    try {
+      let party;
+      let stops;
+      const cached = cachedDeparture();
+      if (cached) {
+        party = clone(cached.party);
+        stops = clone(cached.stops);
+      } else {
+        try {
+          const producedParty = createPartySnapshot(clone(committed));
+          if (asyncResult(producedParty)) return snapshot('invalid', 'async-builder-rejected');
+          party = clone(producedParty);
+        } catch {
+          return snapshot('invalid', 'party-snapshot-builder-threw');
+        }
+        try {
+          const producedStops = createItinerary(committed.party.length);
+          if (asyncResult(producedStops)) return snapshot('invalid', 'async-builder-rejected');
+          stops = clone(producedStops);
+        } catch {
+          return snapshot('invalid', 'itinerary-builder-threw');
+        }
+        pendingDeparture = {
+          rev: expectedRevision(),
+          count: committed.count,
+          partyIds: clone(committed.party),
+          party: clone(party),
+          stops: clone(stops),
+        };
+      }
+
+      const applied = applyDepart(clone(committed), { party, stops });
+      if (applied.status !== 'committed') {
+        pendingDeparture = cached ? pendingDeparture : null;
+        return snapshot(applied.status === 'rejected' ? 'rejected' : 'invalid', applied.reason);
+      }
+
+      persistStarted = true;
+      const outcome = await persistRoute(applied.save, 'route', token);
+      persistStarted = outcome.persistStarted;
+      if (outcome.reply.status !== 'ok') {
+        // Keep the cached proposal after a failed write so a deliberate retry
+        // cannot reroll the itinerary. Drop it if the proposal itself was invalid.
+        if (outcome.reply.status === 'invalid') pendingDeparture = null;
+      }
+      return outcome.reply;
+    } finally {
+      if (!persistStarted && generation === token) writing = false;
+    }
+  }
+
+  /**
+   * Visit a non-combat route stop, including a final non-combat Clear.
+   * Combat forks stay on startBattle. Loot, healing and boosts come only
+   * from the saved route definition.
+   */
+  async function visitRouteStop(options) {
+    const blocked = routeMutationGuard(options);
+    if (blocked) return blocked;
+    if (callerRewardOverride(options)) return snapshot('invalid', 'caller-route-override-forbidden');
+    if (mode !== 'route') return snapshot('rejected', 'mode-not-route');
+    if (options.step === undefined) return snapshot('invalid', 'step-required');
+    if (options.branch === undefined) return snapshot('invalid', 'branch-required');
+
+    const token = generation;
+    writing = true;
+    let persistStarted = false;
+    try {
+      const applied = applyVisit(clone(committed), {
+        step: options.step,
+        branch: options.branch,
+        isEligiblePartyMember: eligibilityFn(),
+      });
+      if (applied.status !== 'committed') {
+        const status = applied.status === 'stale' ? 'stale'
+          : applied.status === 'rejected' ? 'rejected' : 'invalid';
+        return snapshot(status, applied.reason);
+      }
+      const expectedMode = applied.save.run == null ? 'idle' : 'route';
+      persistStarted = true;
+      const outcome = await persistRoute(applied.save, expectedMode, token);
+      persistStarted = outcome.persistStarted;
+      return outcome.reply;
+    } finally {
+      if (!persistStarted && generation === token) writing = false;
+    }
+  }
+
+  async function retreatExpedition(options) {
+    const blocked = routeMutationGuard(options);
+    if (blocked) return blocked;
+    if (callerRewardOverride(options)) return snapshot('invalid', 'caller-route-override-forbidden');
+    if (mode !== 'route') return snapshot('rejected', 'mode-not-route');
+
+    const token = generation;
+    writing = true;
+    let persistStarted = false;
+    try {
+      const applied = applyRetreat(clone(committed), {
+        isEligiblePartyMember: eligibilityFn(),
+      });
+      if (applied.status !== 'committed') {
+        const status = applied.status === 'rejected' ? 'rejected' : 'invalid';
+        return snapshot(status, applied.reason);
+      }
+      persistStarted = true;
+      const outcome = await persistRoute(applied.save, 'idle', token);
+      persistStarted = outcome.persistStarted;
+      return outcome.reply;
+    } finally {
+      if (!persistStarted && generation === token) writing = false;
+    }
+  }
+
+  async function dismissExpeditionReport(options) {
+    const blocked = routeMutationGuard(options);
+    if (blocked) return blocked;
+    if (callerRewardOverride(options)) return snapshot('invalid', 'caller-route-override-forbidden');
+    if (mode !== 'idle') return snapshot('rejected', committed?.run ? 'run-already-active' : 'mode-not-idle');
+
+    const token = generation;
+    writing = true;
+    let persistStarted = false;
+    try {
+      const applied = applyDismiss(clone(committed));
+      if (applied.status !== 'committed') {
+        const status = applied.status === 'rejected' ? 'rejected' : 'invalid';
+        return snapshot(status, applied.reason);
+      }
+      persistStarted = true;
+      const outcome = await persistRoute(applied.save, 'idle', token);
+      persistStarted = outcome.persistStarted;
+      return outcome.reply;
+    } finally {
+      if (!persistStarted && generation === token) writing = false;
+    }
+  }
+
   function asyncResult(value) {
     if (!isThenable(value)) return false;
     // Observe rejected promises from accidental async callbacks.
@@ -520,6 +776,7 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
     writing = false;
     lastEvents = [];
     paused = false;
+    pendingDeparture = null;
     const acquired = await store.acquireWriter();
     if (generation !== token || acquired.sessionId !== store.getStatus().sessionId) return snapshot('stale','session-invalid');
     session = acquired.sessionId;
@@ -711,6 +968,7 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
     writing = false;
     session = null;
     lastEvents = [];
+    pendingDeparture = null;
     if (typeof store.suspend === 'function') await store.suspend();
     else await store.releaseWriter();
     return snapshot('suspended',null);
@@ -754,6 +1012,10 @@ export function createRecoveryController({ store, createRunId, createInitialCamp
     prepareEnemyIntent,
     acknowledgeResult,
     commitCampChange,
+    departExpedition,
+    visitRouteStop,
+    retreatExpedition,
+    dismissExpeditionReport,
     suspend,
     resume,
     retrySave,
