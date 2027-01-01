@@ -361,7 +361,7 @@ export function stepArena(state, input) {
   return stepWithSkills(state,input,null);
 }
 
-export function stepWithSkills(state, input, advanceSkills) {
+export function stepWithSkills(state, input, advanceSkills, terrain = null) {
   assertPartyState(state);
   const next = cloneArenaState(state);
   if (next.paused || next.outcome !== null) {
@@ -370,6 +370,8 @@ export function stepWithSkills(state, input, advanceSkills) {
 
   const parsed = readArenaInput(input);
   const events = [];
+  // World geometry is transient and must never enter an arena snapshot.
+  if (terrain) next.terrain = terrain;
   const previousParty = next.party.map((member) => ({ x: member.x, y: member.y }));
   next.tick += 1;
   resolveManualSwitch(next, parsed, events);
@@ -427,6 +429,7 @@ export function stepWithSkills(state, input, advanceSkills) {
   }
   for (const enemy of next.enemies) refreshAttachedTelegraph(enemy);
   if (next.outcome !== null) clearProjectiles(next);
+  if (terrain) delete next.terrain;
   return { state: next, events };
 }
 

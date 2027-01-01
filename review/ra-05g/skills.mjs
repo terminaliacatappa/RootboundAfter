@@ -45,8 +45,10 @@ export function advanceSkills(s,actor,input,pressed,events){
     const surge=c.name==='Surge';
     if(surge){
       charging.add(a.id);
+      const x0=a.x,y0=a.y;
       a.x+=c.dx*11;a.y+=c.dy*11;
       clampActorToArena(a,s.tuning);
+      s.terrain?.constrain(a,x0,y0);
     }
     if(surge||c.age%5===0){
       const angle=Math.atan2(c.dy,c.dx)+(surge?0:[0,-2.1,2.1][c.age/5]);
@@ -57,6 +59,7 @@ export function advanceSkills(s,actor,input,pressed,events){
         const d=distance(a,b);
         if(surge?d>a.radius+b.radius+5:d>72)continue;
         if(!surge&&((b.x-a.x)*a.facingX+(b.y-a.y)*a.facingY)<d*.42)continue;
+        if(s.terrain?.blocked(a,b))continue;
         c.hit.push(b.id);
         applyArenaDamage(s,a,b,surge?2*a.attack:Math.max(1,Math.round(1.2*a.attack)-b.defense),events);
       }

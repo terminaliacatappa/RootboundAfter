@@ -110,6 +110,7 @@ function resolveVarietyHits(state, enemy, events) {
     if (!actorIsLiving(member)) continue;
     if (enemy.swingHits.includes(member.id)) continue;
     if (!telegraphHitsTarget(enemy.telegraph, member)) continue;
+    if (state.terrain?.blocked(enemy, member)) continue;
     hits.push(member);
   }
   hits.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -272,6 +273,7 @@ export function stepVarietyEnemy(state, enemy, events) {
   }
 
   if (enemy.ai === 'approach') {
+    if (state.terrain?.pursue(enemy, target, spec.moveSpeed)) return;
     if (approachOrHold(state, enemy, target, spec)) beginVarietyTelegraph(state, enemy, target, events);
     return;
   }

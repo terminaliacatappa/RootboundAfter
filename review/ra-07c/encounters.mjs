@@ -84,10 +84,10 @@ function constrain(actors,previous,blocks){
   }
 }
 
-export function stepTrail(s,input={},blocks=[]){
+export function stepTrail(s,input={},blocks=[],resolve=simulate){
   if(s.mode==='defeat')return {state:s,events:[]};
   if(s.mode==='explore')return explore(s,input,blocks);
-  const {state:arena,events}=simulate(s.arena,input);
+  const {state:arena,events}=resolve(s.arena,input);
   constrain(arena.party,s.arena.party,blocks);
   constrain(arena.enemies,s.arena.enemies,blocks);
   const next={...s,arena,party:arena.party,playerId:arena.playerId};

@@ -56,10 +56,10 @@ function sense(s,next,blocks){
   return cues.sort((a,b)=>a.distance-b.distance);
 }
 
-export function stepScout(s,input={},blocks=[]){
+export function stepScout(s,input={},blocks=[],resolve){
   if(s.mode!=='explore'){
     if(s.mode==='defeat')return {state:s,events:[]};
-    const r=stepTrail(s,input,blocks);
+    const r=stepTrail(s,input,blocks,resolve);
     if(r.state.mode!=='combat')r.state={...r.state,opener:null,awareness:[]};
     return r;
   }
@@ -80,7 +80,7 @@ export function stepScout(s,input={},blocks=[]){
   if(!detected){
     // Consume the tap once, without moving twice or granting free damage.
     const p=leader(state),e=state.arena.enemies.find(a=>a.id===target.id);
-    const r=stepTrail(state,{attackPressed:true,aimX:e.x-p.x,aimY:e.y-p.y},blocks);
+    const r=stepTrail(state,{attackPressed:true,aimX:e.x-p.x,aimY:e.y-p.y},blocks,resolve);
     return {state:{...r.state,opener:r.state.mode==='combat'?state.opener:null},events:events.concat(r.events)};
   }
   return {state,events};

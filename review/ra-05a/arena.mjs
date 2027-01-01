@@ -420,6 +420,7 @@ function applyKnockback(state, target, dirX, dirY, events) {
   target.x += nx * state.tuning.knockbackDistance;
   target.y += ny * state.tuning.knockbackDistance;
   clampToArena(target, state.tuning);
+  state.terrain?.constrain(target, fromX, fromY);
   events.push({
     type: 'knockback',
     tick: state.tick,
@@ -532,6 +533,7 @@ function resolvePlayerAttackHits(state, actor, events) {
     if (actor.swingHits.includes(enemy.id)) continue;
     if (!inMelee(actor, enemy, state.tuning)) continue;
     if (!inArc(actor, enemy, state.tuning)) continue;
+    if (state.terrain?.blocked(actor, enemy)) continue;
     hits.push(enemy);
   }
   hits.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -611,6 +613,7 @@ function movePlayer(state, actor, input) {
   const rawMag = hypot(input.moveX, input.moveY);
   const nx = rawMag > MOVE_EPSILON ? input.moveX / rawMag : 0;
   const ny = rawMag > MOVE_EPSILON ? input.moveY / rawMag : 0;
+  const x0 = actor.x, y0 = actor.y;
   actor.x += nx * velocity * TICK_DT;
   actor.y += ny * velocity * TICK_DT;
   if (hypot(input.aimX, input.aimY) <= AIM_EPSILON && actor.attackTicks === 0) {
@@ -618,6 +621,7 @@ function movePlayer(state, actor, input) {
     actor.facingY = ny;
   }
   clampToArena(actor, state.tuning);
+  state.terrain?.constrain(actor, x0, y0);
 }
 
 function separate(a, b) {
@@ -720,7 +724,7 @@ function resolveThornHits(state, enemy, events) {
     if (!living(member)) continue;
     if (enemy.swingHits.includes(member.id)) continue;
     const dist = hypot(member.x - origin.x, member.y - origin.y);
-    if (dist <= member.radius + enemy.telegraph.radius) hits.push(member);
+    if (dist <= member.radius + enemy.telegraph.radius && !state.terrain?.blocked(enemy, member)) hits.push(member);
   }
   hits.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const member of hits) {
@@ -782,6 +786,7 @@ function stepEnemy(state, enemy, events) {
   }
 
   if (enemy.ai === 'approach') {
+    if (state.terrain?.pursue(enemy, target, state.tuning.enemyApproachSpeed)) return;
     faceToward(enemy, target.x, target.y);
     const dist = hypot(target.x - enemy.x, target.y - enemy.y);
     if (dist <= state.tuning.enemyAttackRange) {

@@ -102,6 +102,10 @@ export function stepProjectiles(state, previousParty, events) {
     projectile.x += projectile.vx * TICK_DT;
     projectile.y += projectile.vy * TICK_DT;
     projectile.remainingLifetime -= 1;
+    if (state.terrain?.blocked({x:prevX,y:prevY}, projectile, projectile.radius)) {
+      expireProjectile(state, projectile, events, 'cover');
+      continue;
+    }
 
     const hits = [];
     for (let i = 0; i < state.party.length; i++) {

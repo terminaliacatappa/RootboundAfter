@@ -67,8 +67,8 @@ function resetTasks(s){
   return {...s,packs:s.packs.map(p=>p.task?{...p,task:null}:p)};
 }
 
-export function stepPatrol(s,input={},blocks=[]){
-  const result=stepScout(s,input,blocks);
+export function stepPatrol(s,input={},blocks=[],resolve){
+  const result=stepScout(s,input,blocks,resolve);
   if(s.mode!=='explore'||result.state.mode!=='explore'){
     if(s.mode==='explore')result.state=resetTasks(result.state);
     return result;
