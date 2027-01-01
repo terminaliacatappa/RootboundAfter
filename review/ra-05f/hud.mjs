@@ -4,7 +4,7 @@ const help={
   balanced:'Balance attacking with staying out of danger.',
   aggressive:'Pursue enemies farther and take more risks.',
   defensive:'Stay close and prioritise enemies threatening the leader.',
-  support:'Stay near allies and wait for safer attacks. No healing yet.'
+  support:'Stay near allies and wait for safer attacks. Switch to Guava for Balm.'
 };
 export function cards(team,select){
   const rows=team.map((member,i)=>{
@@ -15,7 +15,7 @@ export function cards(team,select){
     name.textContent=member.name;
     hp.max=member.maxHp;
     const ctx=icon.getContext('2d');
-    drawHero(ctx,member,30,48,46,'Sit',0,1);
+    drawHero(ctx,member,30,member.design?48:39,member.design?46:34,'Sit',0,1);
     for(let n=0;n<5;n++)focus.append(document.createElement('i'));
     card.onclick=()=>select(member.id);
     let last;

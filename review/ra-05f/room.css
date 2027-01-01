@@ -26,3 +26,12 @@ select,#done{min-height:44px;padding:6px 10px;background:#20493e;color:#fff1c8;b
 #guide{min-height:3em;color:#ffdf97}
 #panel{bottom:4%}
 @media(max-height:700px){#panel{gap:5px;padding:8px 12px}#tip{min-height:1.4em}}
+footer{padding:0 3%;gap:2%}
+#pad{width:30%}
+#guard{width:19%}
+#skill{width:21%;max-width:14vh;color:#e4fff6;background:#13745f;border-color:#9df5d4}
+#skill:disabled{background:#1f3933;color:#a4bbad;border-color:#5f8174}
+#skill.queued{box-shadow:0 0 12px #ffe699}
+#interact{width:24%}
+footer button{font-size:clamp(12px,3.4vw,15px)}
+footer svg{width:min(7vw,4vh)}

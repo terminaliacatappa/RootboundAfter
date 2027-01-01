@@ -327,7 +327,7 @@ function applyTacticChange(state, change, events) {
   });
 }
 
-function controlCompanions(state, events) {
+function controlCompanions(state, events, charging) {
   if (!state.companionAi) {
     for (const member of state.party) {
       if (member.id === state.playerId) continue;
@@ -342,6 +342,7 @@ function controlCompanions(state, events) {
       }
       continue;
     }
+    if (charging?.has(member.id)) continue;
     planCompanion(state, member, events);
     if (!living(member)) continue;
     const steered = steerCompanion(state, member);
@@ -357,6 +358,10 @@ function resolveCompanionSwings(state, events) {
 }
 
 export function stepArena(state, input) {
+  return stepWithSkills(state,input,null);
+}
+
+export function stepWithSkills(state, input, advanceSkills) {
   assertPartyState(state);
   const next = cloneArenaState(state);
   if (next.paused || next.outcome !== null) {
@@ -384,8 +389,10 @@ export function stepArena(state, input) {
   tickArenaPartyTimers(next, events);
 
   const player = findActorById(next.party, next.playerId);
-  controlArenaPartyActor(next, player, playerInput, events, { attackEdge, guardEdge, ultimateEdge });
-  controlCompanions(next, events);
+  const skillEdge = playerInput.skillPressed && !state.latches.skillPressed && state.playerId === next.playerId && !guardEdge;
+  const charging = advanceSkills?.(next,player,playerInput,skillEdge,events);
+  if (!charging?.has(player.id)) controlArenaPartyActor(next, player, playerInput, events, { attackEdge, guardEdge, ultimateEdge });
+  controlCompanions(next, events, charging);
   resolveArenaOpeningSwing(next, player, events);
   resolveCompanionSwings(next, events);
 

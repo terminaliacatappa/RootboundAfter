@@ -1,6 +1,7 @@
-import {stepArena, accumulateTicks, setCompanionTactic} from '../ra-05e/arena.mjs';
+import {advanceSkills,skillName,available,COST} from '../ra-05g/skills.mjs';
+import {stepWithSkills, accumulateTicks, setCompanionTactic} from '../ra-05e/arena.mjs';
 import {warning,burst} from '../ra-05d/attacks.mjs';
-import {makeTeam,practice,bouts} from './party.mjs';
+import {makeTeam,practice,bouts,roster} from './party.mjs';
 import {cards,edit} from './hud.mjs';
 import {makeActors} from './actors.mjs';
 const $=id=>document.getElementById(id);
@@ -10,7 +11,7 @@ g.imageSmoothingEnabled=false;
 let profile;
 try{profile=JSON.parse(localStorage.getItem('rootboundAfter.profile.v1'))}catch{}
 const team=makeTeam(profile),tactics={};
-let bout=0,actors,updateCards,switchToId=null;
+let bout=3,actors,updateCards,switchToId=null;
 const fresh=()=>practice(team,bout,tactics);
 let state=fresh(),live=false,last=0,fraction=0;
 function select(id){
@@ -23,11 +24,11 @@ $('settings').onclick=()=>{
     state=setCompanionTactic(state,id,preset);
   });
 };
-let attack=false, pressed=false, defend=false, stick=null, finger=null, x=0,y=0;
+let queued=null,attack=false, pressed=false, defend=false, stick=null, finger=null, x=0,y=0;
 const keys=new Set();
 let fx=[], raf;
 function clear(){
-  switchToId=null;attack=pressed=defend=false;stick=finger=null;x=y=0;keys.clear();
+  queued=null;switchToId=null;attack=pressed=defend=false;stick=finger=null;x=y=0;keys.clear();
   $('pad').firstElementChild.style.transform='';
   $('interact').classList.remove('pressed');
 }
@@ -39,6 +40,7 @@ function panel(title,tip,button){
 function choose(delta){
   if(live||!actors)return;
   bout=(bout+delta+bouts.length)%bouts.length;
+  updateCards=cards(roster(team,bout),select);
   state=fresh();actors.reset();fx=[];fraction=0;
   panel(bouts[bout][0],bouts[bout][1],'Fight');
   paint();
@@ -78,7 +80,18 @@ paw.onpointerup=paw.onpointercancel=paw.onlostpointercapture=e=>{
 };
 paw.onclick=e=>{if(live&&e.detail===0)pressed=true};
 $('guard').onclick=()=>{if(live)defend=true};
+const skill=$('skill');
+const symbols={
+  Flurry:'M2 25L10 9L16 4L9 20ZM10 28L19 8L25 3L17 23ZM20 27L26 13L31 9L26 23Z',
+  Balm:'M11 2H21V11H30V21H21V30H11V21H2V11H11Z',
+  Surge:'M1 5L15 16L1 27H11L25 16L11 5ZM16 5L28 16L16 27H22L32 16L22 5Z'
+};
+function requestSkill(){
+  if(live&&!skill.disabled)queued={id:state.playerId,until:state.tick+24};
+}
+skill.onclick=requestSkill;
 window.onkeydown=e=>{
+  if(e.code==='KeyE'&&!e.repeat)requestSkill();
   if(!live)return;
   if(e.code==='Escape')return pause();
   if(!e.repeat && state.party[Number(e.key)-1])select(state.party[Number(e.key)-1].id);
@@ -97,12 +110,20 @@ function update(){
     u*=k;v*=k;
   }
   const inputId=state.playerId;
-  const r=stepArena(state,{switchToId,moveX:u,moveY:v,attackPressed:pressed,attackHeld:attack||keys.has('Space'),guardPressed:defend});
+  if(queued&&(switchToId||queued.id!==inputId||defend||state.tick>queued.until))queued=null;
+  const actor=state.party.find(a=>a.id===inputId);
+  if(queued&&!available(state,{...actor,attackTicks:0,recoveryTicks:0}))queued=null;
+  const cast=!!queued&&available(state,actor);
+  if(cast)queued=null;
+  const r=stepWithSkills(state,{skillPressed:cast,switchToId,moveX:u,moveY:v,attackPressed:!queued&&pressed,attackHeld:!queued&&(attack||keys.has('Space')),guardPressed:defend},advanceSkills);
   switchToId=null;state=r.state;pressed=defend=false;
 
   for(const e of r.events){
     if(e.type==='attack-start'||e.type==='damage')fx.push(e);
-    if(e.type==='heal'&&e.amount){
+    if(e.type==='skill-start'||e.type==='skill-pulse')fx.push(e);
+    if(e.type==='skill-pulse'&&e.name==='Flurry')fx.push({...e,type:'attack-start',facingX:Math.cos(e.angle),facingY:Math.sin(e.angle)});
+    if(e.type==='heal'&&e.source==='Balm')fx.push(e);
+    else if(e.type==='heal'&&e.amount){
       const m=state.enemies.find(m=>m.id===e.actorId);
       fx.push({...e,x:m.x,y:m.y});
     }
@@ -153,13 +174,20 @@ function paint(){
   for(const e of fx){
     const age=state.tick-e.tick;
     if(e.type==='damage'||e.type==='heal') burst(g,e,age);
-    else if(state.party.some(p=>p.id===e.actorId)){
+    else if(e.type==='skill-start'){
+      g.save();g.globalAlpha=Math.min(1,(28-age)/10);
+      if(e.name==='Balm')ring(e.x,e.y,Math.min(100,age*7+8),'#68ffc533','#adffcd');
+      g.font='bold 14px sans-serif';g.textAlign='center';g.lineWidth=3;g.strokeStyle='#17332a';g.fillStyle='#ffefa2';
+      g.strokeText(e.name,e.x,e.y-38-age*.5);g.fillText(e.name,e.x,e.y-38-age*.5);g.restore();
+    }else if(e.type==='skill-pulse'){
+      if(e.name==='Surge'&&age<10)ring(e.x,e.y,13-age,'#85f7ff44','#b9f6ff');
+    }else if(state.party.some(p=>p.id===e.actorId)){
       const actor=state.party.find(a=>a.id===e.actorId);
       const angle=Math.atan2(e.facingY,e.facingX);
       const sweep=Math.min(1,(age+1)/5);
       g.globalAlpha=1-age/12;
       for(const r of [27,34,41]){
-        g.beginPath();g.arc(actor.x,actor.y-7,r+age*.45,angle-.8+age*.075,angle-.8+1.6*sweep);
+        g.beginPath();g.arc(actor.x,actor.y-7,(e.name==='Flurry'?r*1.55:r)+age*.45,angle-.8+age*.075,angle-.8+1.6*sweep);
         g.lineWidth=3;g.strokeStyle='#fff6b0';g.stroke();
       }
       g.globalAlpha=1;
@@ -168,8 +196,19 @@ function paint(){
   g.restore();
   updateCards?.(state);
   const threats=living.filter(m=>m.telegraph).map(m=>m.move);
-  const message=state.outcome?'Finished':threats.length?'! '+threats.join(' · '):living.length+' enemies · '+a.name;
+  const name=skillName(a);
+  const ready=available(state,{...a,attackTicks:0,recoveryTicks:0});
+  const hint=a.focus<COST?'Attack or Guard for Focus':ready?name+' ready':
+    a.guarding?'Guarding':name==='Balm'?'Stay near hurt allies':'Move closer to a foe';
+  const message=state.outcome?'Finished':threats.length?'! '+threats.join(' · '):hint;
   if($('intent').textContent!==message)$('intent').textContent=message;
+  if(skill.dataset.name!==name){
+    skill.dataset.name=name;skill.querySelector('span').textContent=name;
+    skill.querySelector('path').setAttribute('d',symbols[name]);
+    skill.setAttribute('aria-label',name+', '+COST+' Focus');
+  }
+  skill.disabled=!ready;
+  skill.classList.toggle('queued',queued?.id===a.id);
   $('guard').classList.toggle('cool',!!(a.guardRecoveryTicks||a.attackTicks||a.recoveryTicks));
 }
 function frame(now){
@@ -185,9 +224,8 @@ paint();
 async function boot(){
   const res=await fetch('../../freddie.glb');
   if(!res.ok)throw Error('model');
-  actors=makeActors(team,await res.arrayBuffer());
-  updateCards=cards(team,select);
-  paint();
+  actors=makeActors([...team,...roster(team,3).slice(1)],await res.arrayBuffer());
+  choose(0);
   $('start').disabled=false;$('start').textContent='Fight';
   $('start').onclick=()=>{
     if(state.outcome){state=fresh();actors.reset();fx=[];fraction=0}
