@@ -27,7 +27,7 @@ export function createTrail({party,startingFocus,seed,tactics}){
 }
 
 // Keep the last turns in the leader's path so followers can round a trunk.
-function travel(s,input,blocks){
+export function travel(s,input,blocks){
   const party=s.party.map(a=>({...a}));
   const p=leader({...s,party});
   const {moveX,moveY}=readArenaInput(input);
@@ -65,10 +65,14 @@ function explore(s,input,blocks){
   const p=leader(next);
   const group=s.groups.find(g=>!g.cleared&&g.enemies.some(e=>e.hp!==0&&visible(p,e,blocks)));
   if(!group)return {state:next,events:[]};
-  const arena=createArena({party:next.party,playerId:s.playerId,tactics:s.tactics,
-    startingFocus:next.party.map(a=>a.focus),seed:s.seed+'/'+group.id,
+  return engage(next,group);
+}
+
+export function engage(s,group){
+  const arena=createArena({party:s.party,playerId:s.playerId,tactics:s.tactics,
+    startingFocus:s.party.map(a=>a.focus),seed:s.seed+'/'+group.id,
     enemies:group.enemies,tuning});
-  return {state:{...next,mode:'combat',active:group.id,party:arena.party,arena},
+  return {state:{...s,mode:'combat',active:group.id,party:arena.party,arena},
     events:[{type:'engaged',group:group.id}]};
 }
 
