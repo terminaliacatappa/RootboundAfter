@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createAnim,applyEvents,swingPose,plantWarning,hurtFlash,strikeStyle} from './anim.mjs';
+import {createAnim,applyEvents,swingPose,plantWarning,hurtFlash,strikeStyle,lookFromStep,strikeYaw} from './anim.mjs';
 import {createControls} from './controls.mjs';
 import {createMotion} from '../ra-04l/park.mjs';
 
@@ -14,18 +14,25 @@ test('a fake attack stream marks a hit on the engine hit tick and sparks',()=>{
  pose=swingPose(anim.swings.get('hero'),10,0.4);
  assert.equal(pose.phase,'hit');
  assert.equal(pose.spark,true);
- assert.ok(pose.time>0.2);
  const held=swingPose(anim.swings.get('hero'),11,0.4);
  assert.equal(held.phase,'hitstop');
  assert.equal(held.time,pose.time);
+ assert.ok(Math.abs(pose.time-0.4*0.48)<1e-9);
  const wind=swingPose({start:10,hit:false,miss:false},10,0.4);
  assert.equal(wind.phase,'anticipate');
+ assert.equal(wind.clip,'Swat');
+ assert.ok(wind.squash<0.7);
+ assert.ok(pose.time>wind.time);
  assert.ok(wind.reach<0);
  assert.ok(wind.squash<1);
  assert.ok(pose.reach>wind.reach);
  assert.ok(pose.squash>1);
- assert.equal(pose.smear,true);
+ assert.equal(pose.smear,false);
  assert.equal(pose.arc,true);
+ const accel=swingPose({start:10,hit:false,miss:false},11,0.4);
+ assert.equal(accel.phase,'smear');
+ assert.equal(accel.smear,true);
+ assert.equal(swingPose(anim.swings.get('hero'),9,0.4),null);
 });
 
 test('a miss follows through without an impact spark',()=>{
@@ -34,13 +41,15 @@ test('a miss follows through without an impact spark',()=>{
   {type:'attack-start',tick:4,actorId:'hero'},
   {type:'attack-miss',tick:7,actorId:'hero'}
  ],7);
- const pose=swingPose(anim.swings.get('hero'),7,0.4);
+ const pose=swingPose(anim.swings.get('hero'),7,0.4,false,1,0.95);
  assert.equal(pose.phase,'whiff');
+ assert.equal(pose.clip,'Pounce');
  assert.equal(pose.spark,false);
  assert.equal(pose.whiff,true);
  assert.equal(pose.spark,false);
  assert.ok(pose.reach>swingPose({start:4,hit:true,hitTick:7,miss:false},7,0.4).reach);
  assert.equal(pose.arc,true);
+ assert.equal(swingPose(anim.swings.get('hero'),7,0.4).clip,'Pounce');
 });
 
 test('a damage event does not steal another actor’s unfinished swing',()=>{
@@ -130,4 +139,22 @@ test('easing into a walk stays grounded',()=>{
   const step=move(1/60,0.5,true);
   assert.equal(step.pose.lift,0);
  }
+});
+
+test('a north or south strike stays in a three-quarter view',()=>{
+ const north=strikeYaw(0,-1);
+ const south=strikeYaw(0.1,1);
+ const east=strikeYaw(1,0);
+ assert.ok(Math.abs(Math.abs(north)-180)>30);
+ assert.ok(Math.abs(Math.abs(north)-90)<20);
+ assert.ok(Math.abs(south)>30);
+ assert.ok(Math.abs(east+90)<1);
+});
+
+test('a step turns the drawing even when simulation facing stays put',()=>{
+ const east=lookFromStep({x:10,y:10},{x:14,y:10},{x:0,y:-1});
+ assert.ok(east.x>0.9);
+ assert.ok(Math.abs(east.y)<0.1);
+ const held=lookFromStep({x:14,y:10},{x:14.05,y:10},east);
+ assert.equal(held,east);
 });

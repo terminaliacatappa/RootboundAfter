@@ -1,4 +1,4 @@
-import {road,trails,sites,nearby,clamp,follow,view} from './world.mjs';
+import {road,roadX,trails,sites,nearby,clamp,follow,view} from './world.mjs';
 import {landscape} from './landscape.mjs';
 import {createMotion} from '../ra-04l/park.mjs';
 import {createScout,stepScout} from '../ra-07d/awareness.mjs';
@@ -6,7 +6,7 @@ import {accumulateTicks,setCompanionTactic,TICK_DT} from '../ra-05e/arena.mjs';
 import {available,skillName} from '../ra-05g/skills.mjs';
 import {demoParty} from '../ra-05e/fixtures.mjs';
 import {warning,burst} from '../ra-05d/attacks.mjs';
-import {createAnim,applyEvents,swingPose,plantWarning,hurtFlash,guardPose,strikeStyle} from './anim.mjs';
+import {createAnim,applyEvents,swingPose,plantWarning,hurtFlash,guardPose,strikeStyle,lookFromStep,strikeYaw} from './anim.mjs';
 import {createControls} from './controls.mjs';
 
 const $=id=>document.getElementById(id);
@@ -22,6 +22,11 @@ const cam={x:0,y:0};
 const party=demoParty();
 const anim=createAnim();
 let lastTick=0;
+const plantBuf=document.createElement('canvas');
+plantBuf.width=plantBuf.height=128;
+const plantG=plantBuf.getContext('2d',{willReadFrequently:true});
+const morphCache=new Map();
+const warnHold=new Map();
 
 function leader(){return state.party.find(a=>a.id===state.playerId)||state.party[0]}
 function reset(){controls.reset();stick.hidden=true}
@@ -185,6 +190,11 @@ function tick(){
  const result=stepScout(state,input,blocks);
  state=result.state;
  if(state.playerId!==prevPlayer||state.mode!==prevMode)reset();
+ // Arena ticks restart with each encounter. A swing left from the last fight
+ // would otherwise keep a negative age and replay as a fresh wind-up.
+ if(state.mode!==prevMode){
+  anim.swings.clear();anim.hurts.clear();anim.plants.clear();anim.guards.clear();anim.impacts.length=0;
+ }
  lastTick=state.arena?.tick??lastTick+1;
  applyEvents(anim,result.events,lastTick);
  for(const e of result.events){
@@ -195,7 +205,7 @@ function tick(){
   if(e.type==='escaped')toast('Retreated, enemy wounds remain');
  }
  if(state.mode==='defeat')toast('The party is down',4000);
- actors.advance(state,speed,!!sample.pointer,result.events);
+ actors.advance(state,speed,!!sample.pointer);
  paintParty();
  if(window.__ra07b){
   window.__ra07b.lastEvents=result.events;
@@ -207,129 +217,233 @@ function makeActors(buffer){
  for(const member of party){
   const sprite=document.createElement('canvas');sprite.width=sprite.height=120;
   const cat=Freddie(sprite,buffer);cat.update({...catDefault,...member.design});
-  map.set(member.id,{cat,sprite,motion:createMotion(cat),yaw:-30,pose:null,prev:null,hitHold:0,lastHitTick:null});
+  const motion=createMotion(cat);
+  const idle=motion(0,0,false);
+  cat.draw({...idle.pose,yaw:-30,pitch:31,scale:128,cx:0,cy:.65,headScale:1.34,headLift:16});
+  map.set(member.id,{cat,sprite,motion,yaw:-30,pose:idle.pose,prev:null,lookX:0,lookY:-1,hitHold:0,lastHitTick:null,windHold:0,smearHold:0,lastSwingStart:null});
  }
  return {
-  advance(s,speed,touch){
+  advance(s,speed,touch,still=false){
    for(const a of s.party){
     if(!a.hp)continue;
     const r=map.get(a.id);if(!r)continue;
     const controlled=a.id===s.playerId;
     let mag=controlled?speed:0;
-    if(!controlled){
-     if(r.prev)mag=Math.min(1,Math.hypot(a.x-r.prev.x,a.y-r.prev.y)/3.6);
-     r.prev={x:a.x,y:a.y};
+    if(!controlled&&r.prev)mag=Math.min(1,Math.hypot(a.x-r.prev.x,a.y-r.prev.y)/3.6);
+    // RA-07C travel moves the party without writing facing, so exploration
+    // drawings follow the step. Combat facing still comes from the arena.
+    if(!still&&s.mode!=='combat'){
+     const look=lookFromStep(r.prev,a,{x:r.lookX,y:r.lookY});
+     r.lookX=look.x;r.lookY=look.y;
+    }else if(!still&&s.mode==='combat'&&(a.facingX||a.facingY)){
+     r.lookX=a.facingX;r.lookY=a.facingY;
     }
-    const step=r.motion(TICK_DT,mag,controlled&&touch);
-    r.pose=step.pose;
-    r.pose.time*=1.4;r.pose.runTime*=1.4;
-    if(reduced()){r.pose.lift*=.35;r.pose.hopWeight*=.4}
+    r.prev={x:a.x,y:a.y};
+    if(still){
+     r.pose={...(r.pose||r.motion(0,0,false).pose)};
+    }else{
+     const step=r.motion(TICK_DT,mag,controlled&&touch);
+     r.pose=step.pose;
+     r.pose.time*=1.4;r.pose.runTime*=1.4;
+     if(reduced()){r.pose.lift*=.35;r.pose.hopWeight*=.4}
+    }
     const style=strikeStyle(a);
-    if(style.name==='heavy'){r.pose.lift*=1.12;r.pose.hopWeight*=1.08}
-    if(style.name==='quick'){r.pose.lift*=.9;r.pose.runTime*=1.08}
-    if(style.name==='peck'){r.pose.lift*=1.18;r.pose.runTime*=1.16}
-    if(style.name==='lunge'){r.pose.lift*=1.04;r.pose.hopWeight*=1.16}
-    let swing=swingPose(anim.swings.get(a.id),lastTick,r.cat.clips.Swat?.dur||0.4,reduced(),style);
+    if(!still&&style.name==='heavy'){r.pose.lift*=1.12;r.pose.hopWeight*=1.08}
+    if(!still&&style.name==='quick'){r.pose.lift*=.9;r.pose.runTime*=1.08}
+    if(!still&&style.name==='peck'){r.pose.lift*=1.18;r.pose.runTime*=1.16}
+    if(!still&&style.name==='lunge'){r.pose.lift*=1.04;r.pose.hopWeight*=1.16}
+    let swing=swingPose(anim.swings.get(a.id),lastTick,r.cat.clips.Swat?.dur||0.4,reduced(),style,r.cat.clips.Pounce?.dur||0.95);
     const live=anim.swings.get(a.id);
+    // Anticipation lasts one simulation tick. Hold it across a few paints so
+    // the cocked silhouette reads, without pausing ticks or input.
+    if(live&&live.start!==r.lastSwingStart){
+     r.lastSwingStart=live.start;
+     if(live.facingX!=null||live.facingY!=null){r.strikeFace=live.facingX||0;r.strikeFy=live.facingY||0}
+     else if(r.lookX||r.lookY){r.strikeFace=r.lookX;r.strikeFy=r.lookY}
+     if(!live.hit&&!live.miss)r.windHold=reduced()?0:2;
+    }
+    if(r.windHold>0&&live&&!live.hit&&!live.miss){
+     swing={
+      ...(swing||{}),clip:'Swat',time:(r.cat.clips.Swat?.dur||0.4)*0.02,
+      phase:'anticipate',spark:false,whiff:false,smear:false,arc:false,
+      reach:(-34)*style.weight*style.reach,
+      squash:0.66
+     };
+    }
     // Catch-up frames can skip the two hit-stop ticks. Hold the pose for two
     // paints so the impact still reads, without pausing ticks or input.
     if(live?.hit&&live.hitTick!==r.lastHitTick){
      r.lastHitTick=live.hitTick;
      r.hitHold=reduced()?0:2;
+     r.windHold=0;
+    }
+    if(swing?.phase==='smear'&&!reduced())r.smearHold=2;
+    else if(r.smearHold>0&&live&&!live.hit&&!live.miss){
+     swing={
+      ...(swing||{}),clip:'Swat',time:(r.cat.clips.Swat?.dur||0.4)*0.36,
+      phase:'smear',spark:false,whiff:false,smear:true,arc:true,
+      reach:16*style.weight*style.reach,squash:0.86
+     };
+     r.smearHold--;
     }
     if(r.hitHold>0&&live?.hit){
      const first=r.hitHold===2;
      swing={
-      ...(swing||{}),clip:'Swat',time:(r.cat.clips.Swat?.dur||0.4)*0.62,
-      phase:first?'hit':'hitstop',spark:true,whiff:false,smear:true,arc:true,
-      reach:((first?20:5)*style.weight*style.reach),
-      squash:first?1.24:1.12
+      ...(swing||{}),clip:'Swat',time:(r.cat.clips.Swat?.dur||0.4)*0.48,
+      phase:first?'hit':'hitstop',spark:true,whiff:false,smear:false,arc:true,
+      reach:((first?28:0)*style.weight*style.reach),
+      squash:first?1.22:1.1
      };
     }
     if(swing){
-     r.pose={...r.pose,clip:'Swat',time:swing.time,fromPose:r.cat.pose,blend:swing.phase==='anticipate'?.28:1,hopWeight:0,lift:0};
+     r.pose={...r.pose,clip:swing.clip||'Swat',time:swing.time,fromPose:r.cat.pose,blend:swing.phase==='anticipate'?.18:1,hopWeight:0,lift:0};
     }
     r.style=style;
-    const face=a.facingX||0,fy=a.facingY||1;
-    const target=-Math.atan2(face,fy)*180/Math.PI;
-    r.yaw=(r.yaw+clamp(((target-r.yaw)%360+540)%360-180,-style.yaw,style.yaw))%360;
+    const face=(swing&&r.strikeFace!=null)?r.strikeFace:(r.lookX||0);
+    const fy=(swing&&r.strikeFy!=null)?r.strikeFy:(r.lookY||-1);
+    const target=swing?strikeYaw(face,fy,r.yaw):-Math.atan2(face,fy)*180/Math.PI;
+    // A swing has to face the strike on the first paint. The usual turn lag
+    // left the body looking away while the paw pointed at the plant.
+    r.yaw=still||swing?target:(r.yaw+clamp(((target-r.yaw)%360+540)%360-180,-style.yaw,style.yaw))%360;
     r.cat.draw({...r.pose,yaw:r.yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:1.34,headLift:16});
     r.lift=r.pose.lift||0;
     r.swing=swing;
    }
   },
-  draw(ctx,s,x,y){
+  draw(ctx,s,x,y,only){
    for(const a of [...s.party].sort((p,q)=>p.y-q.y)){
     if(!a.hp)continue;
+    if(only&&!only(a))continue;
     const r=map.get(a.id);if(!r)continue;
     // RA-07C collapses the follow trail to the leader after a fight, so companions
     // can occupy the same point. Keep both silhouettes readable without moving them.
-    const stacked=s.party.filter(b=>b.hp&&Math.hypot(b.x-a.x,b.y-a.y)<14);
-    const fan=stacked.length>1?stacked.findIndex(b=>b.id===a.id)-(stacked.length-1)/2:0;
-    const ox=Math.round(fan*32), oy=Math.round(Math.abs(fan)*12);
+    // Normal follow sits about 30 px apart. Fan only a true collapse, otherwise
+    // walking spreads the party into a permanent formation.
+    const stacked=s.party.filter(b=>b.hp&&Math.hypot(b.x-a.x,b.y-a.y)<18);
+    const ordered=stacked&&stacked.length>1?[...stacked].sort((p,q)=>p.x-q.x||p.y-q.y||p.id.localeCompare(q.id)):null;
+    const fan=ordered?ordered.findIndex(b=>b.id===a.id)-(ordered.length-1)/2:0;
+    const spread=s.mode==='combat'?22:32;
+    // Fan along the road so a stacked companion stays on the path instead of
+    // sliding into the verge. A pair sits one spread-step apart on each side
+    // of the shared point, otherwise the 98 px drawings still cover each other.
+    // Simulation coordinates stay put.
+    const roadSide=Math.sign((roadX(a.y)-a.x)||1);
+    let ox=Math.round(fan*spread*2*(s.mode==='combat'?roadSide:1)), oy=Math.round(Math.abs(fan)*(s.mode==='combat'?6:12));
+    // A telegraphing plant is wider than the cat. Nudge idle drawings aside so
+    // the folded, drawn-back, swollen or curled body stays visible. A striking
+    // cat is redrawn over that body, so it has to stand beside the plant or the
+    // reared Swat disappears into the roots. Simulation coordinates stay put.
+    if(s.mode==='combat'&&s.arena){
+     let plant=null,near=1e9;
+     for(const e of s.arena.enemies){
+      if(e.hp<=0)continue;
+      const d=Math.hypot(a.x-e.x,a.y-e.y);
+      if(d<near){plant=e;near=d}
+     }
+     if(plant){
+      const dx=a.x-plant.x,dy=a.y-plant.y,d=near;
+      const nx=d?dx/d:(a.id===s.playerId?1:-1),ny=d?dy/d:0;
+      const striking=!!(r.swing&&r.swing.phase!=='recover');
+      const side=a.id===s.playerId?1:-1;
+      // Idle cats step off a telegraphing plant so the folded, drawn-back,
+      // swollen or curled body stays visible beside them.
+      if(plant.telegraph&&d<68&&!striking){
+       const push=Math.max(68-d,34);
+       ox+=Math.round(nx*push*0.92);
+       oy+=Math.round(ny*push*0.40);
+       if(d<20)ox+=Math.round(side*36);
+      }
+      // A striking cat is redrawn over that body, so it has to stand beside
+      // the plant or the reared Swat disappears into the roots.
+      if(striking&&d<72){
+       let lx=-ny,ly=nx;
+       if(Math.hypot(lx,ly)<0.25){lx=side;ly=0}
+       ox+=Math.round(lx*70*side+nx*10);
+       oy+=Math.round(ly*26*side+ny*10);
+      }
+     }
+    }
     const reach=r.swing?.reach||0;
-    const face=a.facingX||0, fy=a.facingY||0;
-    const px=Math.round(a.x)-x+ox+Math.round(face*reach),py=Math.round(a.y)-y+oy+Math.round(fy*reach)-(reduced()?0:Math.round((r.lift||0)*18));
+    // Pose reach stays large for the paw. The body only travels a fraction of
+    // it, so the hit silhouette stays readable instead of sliding into the plant.
+    const hitPhase=r.swing?.phase==='hit'||r.swing?.phase==='hitstop';
+    const travel=reach*(r.swing?.phase==='whiff'?0.78:r.swing?.phase==='anticipate'?0.58:hitPhase?0.12:0.38);
+    const face=(r.swing&&r.strikeFace!=null)?r.strikeFace:(r.lookX||0);
+    const fy=(r.swing&&r.strikeFy!=null)?r.strikeFy:(r.lookY||-1);
+    const px=Math.round(a.x)-x+ox+Math.round(face*travel),py=Math.round(a.y)-y+oy+Math.round(fy*travel)-(reduced()?0:Math.round((r.lift||0)*18));
     ctx.fillStyle=a.id===s.playerId?'#11251d99':'#11251d66';
     ctx.beginPath();ctx.ellipse(Math.round(a.x)-x+ox,Math.round(a.y)-y+oy,17,6,0,0,7);ctx.fill();
     const flash=hurtFlash(anim.hurts.get(a.id),lastTick,reduced());
     ctx.globalAlpha=flash?.7:1;
+    // Smear belongs to the acceleration frames. The hit pose stays a solid
+    // silhouette so the impact reads instead of a stretched trail.
     if(r.swing?.smear&&!reduced()){
-     const trail=r.style?.smear||3;
+     const trail=Math.min(2,r.style?.smear||2);
      for(let i=trail;i>=1;i--){
-      ctx.globalAlpha=.22+i*.12;
-      ctx.drawImage(r.sprite,px-49-Math.round(face*(8+i*9)),py-61-Math.round(fy*(8+i*9)),98,98);
+      ctx.globalAlpha=.16+i*.10;
+      ctx.drawImage(r.sprite,px-49-Math.round(face*(3+i*4)),py-61-Math.round(fy*(3+i*4)),98,98);
      }
      ctx.globalAlpha=flash?.7:1;
     }
     const squash=r.swing?.squash||1;
-    const sw=squash<1?118:squash>1?82:98;
     const side=Math.abs(face)>0.18?Math.sign(face):(fy>=0?1:-1);
-    const lean=r.swing?.phase==='anticipate'?-side*.42:r.swing?.phase==='whiff'?side*.48:r.swing?.phase==='hit'||r.swing?.phase==='hitstop'?side*.2:r.swing?.phase==='follow'?side*.12:r.swing?.phase==='smear'?side*.16:0;
+    const heft=r.style?.weight||1;
+    const phase=r.swing?.phase;
+    // A steep lean tipped the sprite into a diagonal blob and hid the paw.
+    // Keep the wind-up and the miss readable as a cat, not a rotated stamp.
+    const lean=phase==='anticipate'?-side*.58*heft:phase==='whiff'?side*.34:phase==='hit'||phase==='hitstop'?side*.14*heft:phase==='follow'?side*.08:phase==='smear'?side*.26:phase==='swing'?side*.20:0;
+    // Crouch on the wind-up and rise into the hit so the silhouette changes
+    // even when the cocked paw is small on a phone canvas. A miss stays low
+    // and long, which is the opposite of the reared hit.
+    const crouchBase=phase==='anticipate'?22:phase==='smear'?6:phase==='swing'?2:phase==='hit'?-24:phase==='hitstop'?-16:phase==='follow'?-6:phase==='whiff'?12:0;
+    const crouch=Math.round(crouchBase*(r.style?.name==='quick'||r.style?.name==='peck'?0.78:r.style?.name==='heavy'||r.style?.name==='lunge'?1.12:1));
+    const size=phase==='hit'||phase==='hitstop'?128:phase==='anticipate'?108:phase==='whiff'?114:phase==='smear'?104:98;
     ctx.save();
-    ctx.translate(px,py-18);
+    ctx.translate(px,py-18+crouch);
     if(lean)ctx.rotate(lean);
-    ctx.drawImage(r.sprite,-Math.round(sw/2),-43+(squash<1?10:squash>1?-6:0),sw,Math.round(98*squash));
+    const wide=phase==='anticipate'?Math.round(size*1.16):phase==='whiff'?Math.round(size*1.10):size;
+    const tall=phase==='anticipate'?Math.round(size*0.74):phase==='whiff'?Math.round(size*0.84):Math.round(size*(0.92+0.08*squash));
+    ctx.drawImage(r.sprite,-wide/2,-tall*0.46+(squash<1?8:squash>1?-6:0),wide,tall);
     ctx.restore();
     ctx.globalAlpha=1;
-    if(r.swing?.arc&&!reduced()){
-     const reachPx=Math.round((r.swing.reach||12));
-     const ax=px+Math.round(face*(10+Math.abs(reachPx)*0.4));
-     const ay=py-22+Math.round(fy*(8+Math.abs(reachPx)*0.3));
-     ctx.fillStyle=r.swing.whiff?'#f4e6b0':'#fff6c8';
-     for(let i=0;i<7;i++){
-      const t=i/6;
-      const ox=Math.round((face*18-fy*10)*t+fy*(i-3)*2);
-      const oy=Math.round((fy*14+face*8)*t-face*(i-3)*2);
-      ctx.fillRect(ax+ox,ay+oy,r.swing.whiff?3:4,r.swing.whiff?2:3);
-     }
-    }
+    r.drawX=px;r.drawY=py;r.face=face;r.fy=fy;
+    if(r.swing&&r.swing.phase!=='recover'&&!reduced())drawStrike(ctx,px,py,face,fy,r.swing,r.style);
     if(guardPose(a)){
      ctx.strokeStyle='#ceffff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(px,py-11,26,0,7);ctx.stroke();
     }
     if(r.swing?.spark&&!reduced()){
-     ctx.fillStyle='#fff8d0';
-     for(let i=0;i<11;i++)ctx.fillRect(px-16+i*3+Math.round(face*10),py-38-(i%3)*3+Math.round(fy*8),3,3);
-     ctx.fillStyle='#ffe08a';
-     ctx.fillRect(px+Math.round(face*22)-4,py-26+Math.round(fy*12),8,8);
-     ctx.fillRect(px+Math.round(face*30)-2,py-18+Math.round(fy*10),4,4);
+     ctx.fillStyle='#fff4c4';
+     for(let i=0;i<6;i++)ctx.fillRect(px-8+i*3+Math.round(face*18),py-28-(i%3)*2+Math.round(fy*12),2,2);
     }
     if(r.swing?.whiff&&!reduced()){
      ctx.fillStyle='#f4e6b0';
-     ctx.fillRect(px+Math.round(face*28)-8,py+2,16,6);
-     ctx.fillRect(px+Math.round(face*38),py+7,10,4);
-     ctx.fillRect(px+Math.round(face*20)-12,py+9,8,4);
+     ctx.fillRect(px+Math.round(face*22)-14,py+10,22,4);
+     ctx.fillRect(px+Math.round(face*34)-6,py+14,16,3);
+     ctx.fillRect(px+Math.round(face*44),py+11,8,3);
      ctx.fillStyle='#d8c48acc';
-     ctx.fillRect(px+Math.round(face*34),py+13,12,3);
-     ctx.fillRect(px+Math.round(face*24)-4,py+15,7,2);
+     ctx.fillRect(px+Math.round(face*28)-10,py+18,18,3);
+     ctx.fillRect(px-12,py+16,9,3);
+     ctx.fillRect(px+8,py+17,8,2);
     }
     if(a.id===s.playerId){
      ctx.fillStyle='#ffdf68';ctx.beginPath();ctx.moveTo(px-7,py+14);ctx.lineTo(px+7,py+14);ctx.lineTo(px,py+22);ctx.fill();
     }
    }
   },
+  drawStrikes(ctx,s){
+   if(reduced())return;
+   for(const a of s.party){
+    if(!a.hp)continue;
+    const r=map.get(a.id);if(!r?.swing||r.swing.phase==='recover')continue;
+    if(r.drawX==null)continue;
+    drawStrike(ctx,r.drawX,r.drawY,r.face||0,r.fy||1,r.swing,r.style);
+   }
+  },
   afterPaint(){
-   for(const r of map.values())if(r.hitHold>0)r.hitHold--;
+   for(const r of map.values()){
+    if(r.hitHold>0)r.hitHold--;
+    if(r.windHold>0)r.windHold--;
+   }
   },
   snapshot(){
    const a=leader(),r=map.get(a.id);
@@ -338,134 +452,169 @@ function makeActors(buffer){
  };
 }
 function cueFor(id){return (state.awareness||[]).find(c=>c.id===id)}
+function drawStrike(ctx,px,py,face,fy,swing,style){
+ const phase=swing.phase;
+ if(phase==='recover')return;
+ // The Swat sprite already carries the paw. A stamped limb sat on the chest
+ // and read as a brown panel, so the strike now uses the body pose, smear
+ // flecks, a hit spark, and the miss dust.
+ const dir=Math.hypot(face,fy)||1;
+ const nx=face/dir,ny=fy/dir;
+ const reach=phase==='whiff'?28:phase==='hit'||phase==='hitstop'?18:phase==='smear'||phase==='swing'?14:8;
+ const pawX=px+Math.round(nx*reach),pawY=py-22+Math.round(ny*10);
+ if(swing.smear||phase==='whiff'||phase==='swing'){
+  ctx.fillStyle=phase==='whiff'?'#f4e6b0aa':'#fff6c888';
+  for(let i=1;i<=5;i++){
+   ctx.fillRect(pawX-Math.round(nx*i*5)-1,pawY-Math.round(ny*i*4),2,2);
+  }
+ }
+ if(swing.spark){
+  ctx.fillStyle='#fff8d0';
+  ctx.fillRect(pawX-2,pawY-3,5,5);
+  ctx.fillStyle='#ffe08a';
+  ctx.fillRect(pawX+Math.round(nx*4)-1,pawY+Math.round(ny*4)-1,3,3);
+  ctx.fillRect(pawX-5,pawY+2,2,2);
+  ctx.fillRect(pawX+4,pawY-5,2,2);
+ }
+}
 function drawPlant(e,px,py,s){
  const cue=cueFor(e.id);
- const tel=e.telegraph|| (cue?{remainingTicks:Math.max(0,cue.delay-cue.ticks),totalTicks:cue.delay}:null);
+ // Body warnings follow the attack telegraph ticks. Awareness only sways the
+ // plant; using the scout delay as a fake telegraph made the pose snap back
+ // to idle when combat cleared the cue.
+ const tel=e.telegraph||null;
  const warn=plantWarning(e.kind,tel,reduced());
- const alert=cue?.alert||warn.warn;
- const sway=reduced()?0:Math.sin(time*3+e.x)*alert*3;
+ const alert=cue?.alert||0;
+ const sway=reduced()?0:Math.sin(time*3+e.x)*(tel?warn.warn:alert)*3;
+ let body=tel?warn.warn:alert*0.38;
+ const held=warnHold.get(e.id);
+ if(tel)warnHold.set(e.id,{body:warn.warn,until:time+0.22});
+ else if(held&&time<held.until)body=Math.max(body,held.body);
+ else if(held)warnHold.delete(e.id);
+ const dir=e.x>(leader().x)?-1:1;
  g.save();
  g.translate(px+sway,py+8);
- // Body warnings stay on the sprite: fold, draw-back, swell and curl.
- if(e.kind==='mimosa'){
-  g.scale(1-warn.warn*0.42,1+warn.warn*0.08);
- }else if(e.kind==='pandan'){
-  g.rotate((warn.lean||0)*0.28);
-  g.scale(1-(warn.warn||0)*0.18,1+warn.warn*0.16);
- }else if(e.kind==='pitcher'){
-  g.rotate((warn.lean||0)*0.72);
-  g.scale(1+(warn.swell||0)*0.58,1+(warn.swell||0)*0.22);
- }else if(e.kind==='fern'){
-  g.scale(1-(warn.spread||0)*0.28,1+(warn.spread||0)*0.2);
- }else{
-  g.rotate((warn.lean||0)*0.15);
-  const scale=1+(warn.swell||0)*0.08;
-  g.scale(scale*(1+(warn.spread||0)*0.08),scale);
+ if(body>0.08){
+  g.fillStyle='#07140fcc';
+  g.beginPath();g.ellipse(0,2,34+body*8,12+body*3,0,0,7);g.fill();
  }
  const hurt=fxHurt(e.id);
- if(hurt&&!reduced())g.filter='brightness(1.7)';
- if(warn.warn>0.18)g.globalAlpha=Math.max(0.28,1-warn.warn*0.72);
- drawUnrooted(g,e.kind,0,0,e.kind==='pitcher'&&warn.warn>0.2?70:62,time+(alert*0.4),e.x>(leader().x)?-1:1);
- g.globalAlpha=1;
- drawPlantBody(e.kind,warn,alert);
+ if(hurt&&!reduced())g.filter='brightness(1.28)';
+ morphPlant(e.kind,body,dir,time,alert);
+ g.filter='none';
  g.restore();
  if(cue&&cue.alert>0){
   g.fillStyle='#ffe7a0';
-  g.fillRect(px-10,py-58,20*cue.alert,2);
+  g.fillRect(px-10,py-(body>0.2?78:58),20*cue.alert,2);
  }
 }
-function blot(x,y,w,h,color){
- g.fillStyle=color;
- g.fillRect(Math.round(x),Math.round(y),Math.max(1,w),Math.max(1,h));
-}
-function stroke(x,y,u,v,color,w=2){
- const n=Math.max(1,Math.ceil(Math.max(Math.abs(u-x),Math.abs(v-y))));
- g.fillStyle=color;
- for(let i=0;i<=n;i++)g.fillRect(Math.round(x+(u-x)*i/n),Math.round(y+(v-y)*i/n),w,w);
-}
-function drawPlantBody(kind,warn,alert){
- const w=Math.max(warn.warn,alert*0.55);
- if(w<=0.02)return;
- const amp=reduced()?0.45:1;
- const t=w*amp;
- g.save();
- if(kind==='mimosa'){
-  // Closed crown replaces the open pink flowers; pale thorns bristle outward.
-  const wide=22-t*8;
-  blot(-wide,-52,wide*2,24,'#143422');
-  blot(-wide+2,-50,wide*2-4,20,'#2f6e34');
-  blot(-8,-48,16,8,'#4f9a3a');
-  for(const side of [-1,1]){
-   const open=10-t*6;
-   for(let j=0;j<12;j++){
-    blot(side*(4+j*open/12)-(side<0?6:0),-46+j,6,2,'#1a3f28');
-    blot(side*(4+j*open/12)-(side<0?5:1),-46+j,4,1,'#6aaa48');
+function morphPlant(kind,t,dir,clock,alert){
+ const frame=Math.floor((clock+(alert*0.4))*6)%8;
+ const q=Math.round(Math.min(1,t)*20);
+ const key=kind+'|'+q+'|'+dir+'|'+frame+'|'+(reduced()?1:0);
+ const cached=morphCache.get(key);
+ if(cached){g.drawImage(cached,-64,-118);return}
+ plantG.clearRect(0,0,128,128);
+ plantG.imageSmoothingEnabled=false;
+ drawUnrooted(plantG,kind,64,118,72,clock+(alert*0.4),dir);
+ const amp=reduced()?0.5:1;
+ // Ease the telegraph so a mid-warning pose already reads, while the last
+ // ticks still reach the full fold, swell or curl.
+ const u=Math.min(1,Math.pow(Math.min(1,t*amp),0.62));
+ if(u>0.04){
+  const src=plantG.getImageData(0,0,128,128);
+  const dst=plantG.createImageData(128,128);
+  const cx=64,foot=118,size=72;
+  for(let y=0;y<128;y++){
+   const rise=Math.max(0,(foot-y)/size);
+   for(let x=0;x<128;x++){
+    let sx=x,sy=y;
+    if(kind==='mimosa'){
+     // Close the upper crown and keep a bush silhouette. A near-zero width
+     // erased the leaves and left a thin stem.
+     const fold=Math.min(1,Math.max(0,rise-0.10)/0.68);
+     const scaleX=1-u*0.72*fold;
+     sx=cx+(x-cx)/Math.max(0.32,scaleX);
+     sy=y+u*7*fold;
+    }else if(kind==='pandan'){
+     // Draw the blade leaves back into an upright crown and hold that pose.
+     // Collapsing the width hid the green blades and left only the brown roots.
+     const gather=Math.min(1,Math.max(0,rise-0.05)/0.76);
+     const drop=u>0.88?(u-0.88)/0.12:0;
+     const scaleX=1-u*0.58*gather;
+     sx=cx+(x-cx)/Math.max(0.40,scaleX);
+     sy=y+u*16*gather-drop*7*gather;
+    }else if(kind==='pitcher'){
+     // Swell and tilt the pod, but keep the neck, belly, rim and lid readable.
+     // A large sideways sample smeared the two pitchers into one red mass.
+     const swell=1+u*0.38;
+     sx=cx+(x-cx)/swell-dir*u*14*rise;
+     sy=foot+(y-foot)/(1+u*0.20);
+    }else if(kind==='fern'){
+     // Curl fronds inward and upward into a nest cup. Sampling from above
+     // pushed the crown down and read like a shorter idle fan.
+     const outward=Math.min(1,Math.abs(x-cx)/26);
+     const gather=Math.min(1,Math.max(0,rise-0.02)/0.86);
+     const scaleX=1-u*0.62*gather;
+     sx=cx+(x-cx)/Math.max(0.38,scaleX);
+     sy=y+u*(11+outward*18)*gather;
+    }
+    sx=Math.round(sx);sy=Math.round(sy);
+    if(sx<0||sy<0||sx>=128||sy>=128)continue;
+    const si=(sy*128+sx)*4,di=(y*128+x)*4;
+    dst.data[di]=src.data[si];
+    dst.data[di+1]=src.data[si+1];
+    dst.data[di+2]=src.data[si+2];
+    dst.data[di+3]=src.data[si+3];
    }
   }
-  if(t>0.18){
-   for(const [cx,cy] of [[-18,-44],[16,-42],[-10,-54],[12,-52],[0,-56]]){
-    blot(cx,cy,3,5,'#f0dc78');
-    blot(cx+1,cy-2,2,3,'#fff4c0');
+  plantG.putImageData(dst,0,0);
+  if(kind==='mimosa'&&u>0.12){
+   const folded=plantG.getImageData(0,0,128,128);
+   const px=folded.data;
+   for(let i=0;i<px.length;i+=4){
+    if(px[i]>120&&px[i+1]<210&&px[i+2]>70&&px[i]>px[i+1]+8){
+     px[i]=Math.round(px[i]*(1-u)+48*u);
+     px[i+1]=Math.round(px[i+1]*(1-u)+112*u);
+     px[i+2]=Math.round(px[i+2]*(1-u)+52*u);
+    }
    }
+   plantG.putImageData(folded,0,0);
   }
- }else if(kind==='pandan'){
-  // Blades pull into a tight upright crown, then snap down on the last ticks.
-  const snap=t>0.78;
-  blot(-10,-36,20,10,'#1a3320');
-  for(const i of [-4,-3,-2,-1,0,1,2,3,4]){
-   const spread=snap?6+Math.abs(i)*4:28-t*20;
-   const tipX=i*spread/4;
-   const tipY=snap?-16:-64+t*6;
-   stroke(i,-26,tipX,tipY,'#102818',5);
-   stroke(i,-26,tipX,tipY,snap?'#f0dc78':'#d8ea88',3);
-   blot(tipX-2,tipY-(snap?1:3),5,5,snap?'#fff3b0':'#eef6b0');
-  }
- }else if(kind==='pitcher'){
-  // One leading pod swells and tilts; neck, belly and rim stay distinct.
-  const swell=16+t*22;
-  const tilt=6+t*18;
-  const top=-58-t*8;
-  const tall=40+t*10;
-  const lid=14+t*10;
-  blot(-20,-46,42,36,'#2a1814');
-  blot(tilt-lid/2-2,top-6,lid+4,6,'#2a1018');
-  blot(tilt-lid/2,top-5,lid,5,'#f3cf78');
-  blot(tilt-lid/2+2,top-4,Math.max(5,lid-4),3,'#2a1018');
-  blot(tilt-6,top-11,12,6,'#d07068');
-  for(let j=0;j<10;j++){
-   blot(tilt-7,top+j,14,1,'#2a1018');
-   blot(tilt-6,top+j,12,1,'#d07068');
-  }
-  for(let j=10;j<tall;j++){
-   const u=(j-10)/Math.max(1,tall-10);
-   const belly=12+swell*Math.sin(u*Math.PI);
-   const x=tilt-belly/2+t*4;
-   blot(x-1,top+j,belly+2,1,'#2a1018');
-   blot(x,top+j,Math.max(5,belly),1,u<0.22?'#d07068':'#9a4450');
-  }
-  blot(tilt+3,top+16,4,Math.max(10,tall-22),'#f79555');
-  blot(tilt-2,top+tall-4,8,4,'#6a3030');
- }else if(kind==='fern'){
-  // Fronds curl into a tight nest; pale tips mark the warning.
-  blot(-14,-34,28,16,'#1a3320');
-  for(const i of [-4,-3,-2,-1,0,1,2,3,4]){
-   const spread=26-t*16;
-   const midX=i*spread/4;
-   const midY=-14-t*4;
-   const tipX=i*(spread/4)*(1-t*0.95);
-   const tipY=-28-t*22+Math.abs(i);
-   stroke(i,-12,midX,midY,'#102818',5);
-   stroke(midX,midY,tipX,tipY,'#102818',5);
-   stroke(i,-12,midX,midY,i%2?'#4f8d3c':'#d0e878',3);
-   stroke(midX,midY,tipX,tipY,'#e8f0a0',3);
-   blot(tipX-2,tipY-2,5,5,'#f0dc78');
+  if(kind==='mimosa'&&u>0.12){
+   // Thorns sit on the folded crown. Long bars floated above the leaves and
+   // read as a second telegraph instead of the plant bristling.
+   // Short thorns sit on the folded crown and splay outward. Tall bars read
+   // as a second telegraph floating above the leaves.
+   const spike=3+Math.round(u*3);
+   for(const [tx,ty,lean] of [[54,72,-1],[74,70,1],[58,64,-1],[70,62,1],[64,56,0],[50,78,-1],[78,76,1],[60,68,-1],[68,66,1]]){
+    plantG.fillStyle='#1a1408';
+    plantG.fillRect(tx-1+lean,ty-spike,3,spike+1);
+    plantG.fillStyle='#fff6cc';
+    plantG.fillRect(tx+lean,ty-spike,1,spike);
+    plantG.fillStyle='#fffdf2';
+    plantG.fillRect(tx+lean,ty-spike,1,1);
+   }
   }
  }
- g.restore();
+ const copy=document.createElement('canvas');
+ copy.width=copy.height=128;
+ copy.getContext('2d').drawImage(plantBuf,0,0);
+ if(morphCache.size>96)morphCache.clear();
+ morphCache.set(key,copy);
+ g.drawImage(copy,-64,-118);
 }
 function fxHurt(id){
  const h=anim.hurts.get(id);
  return h&&lastTick-h.tick<6;
+}
+function drawWarnings(s,x,y){
+ if(s.mode!=='combat'||!s.arena)return;
+ // Ground telegraphs sit under the party so a late warning cannot hide the
+ // attack silhouette. Plant bodies still paint after the canopy.
+ for(const e of s.arena.enemies)if(e.hp>0&&e.telegraph){
+  g.save();g.translate(-x,-y);warning(g,e.telegraph);g.restore();
+ }
 }
 function drawFoes(s,x,y,w,h){
  const foes=[];
@@ -477,18 +626,16 @@ function drawFoes(s,x,y,w,h){
    for(const e of group.enemies)if(e.hp!==0)foes.push(e);
   }
  }
- if(s.mode==='combat'&&s.arena){
-  for(const e of s.arena.enemies)if(e.hp>0&&e.telegraph){
-   g.save();g.translate(-x,-y);warning(g,e.telegraph);g.restore();
-  }
- }
- for(const e of foes){
+ for(const e of [...foes].sort((a,b)=>a.y-b.y||a.x-b.x)){
   const px=Math.round(e.x)-x,py=Math.round(e.y)-y;
   if(px<-40||py<-40||px>w+40||py>h+40)continue;
   drawPlant(e,px,py,s);
   if(e.maxHp){
-   g.fillStyle='#1b2421';g.fillRect(px-19,py-52,38,6);
-   g.fillStyle='#ff826b';g.fillRect(px-18,py-51,36*e.hp/e.maxHp,4);
+   const cue=cueFor(e.id);
+   const warning=!!(e.telegraph||(cue&&cue.alert>0.2));
+   const bar=warning?py-100:py-52;
+   g.fillStyle='#1b2421';g.fillRect(px-19,bar,38,6);
+   g.fillStyle='#ff826b';g.fillRect(px-18,bar+1,36*e.hp/e.maxHp,4);
   }
  }
  if(s.mode==='combat'&&s.arena){
@@ -510,7 +657,9 @@ function paint(){
  follow(cam,p,w,h,frozen()?1:TICK_DT);
  const x=Math.round(cam.x),y=Math.round(cam.y);
  g.drawImage(base,x,y,w,h,0,0,w,h);
- drawFoes(state,x,y,w,h);
+ const combat=state.mode==='combat';
+ if(!combat)drawFoes(state,x,y,w,h);
+ else drawWarnings(state,x,y);
  const drawables=[
   ...items.map(item=>({y:item.y,item})),
   ...state.party.filter(a=>a.hp).map(a=>({y:a.y,hero:true}))
@@ -523,15 +672,61 @@ function paint(){
   }
   const item=row.item,{tile,foot}=item,left=item.x-x-tile.width/2,top=item.y-y-foot;
   if(left>w||left+tile.width<0||top>h||top+tile.height<0)continue;
-  const cover=heroDrawn&&p.y>item.y-foot-10&&Math.abs(item.x-p.x)<tile.width*.47;
-  if(cover){g.globalAlpha=.28;occluded=true}
+  // Fade only a tile rooted on or behind a walker whose crown covers the
+  // sprite. A broad overlap washed nearby canopy the party was standing in front of.
+  const cover=state.party.some(a=>{
+   if(!a.hp||item.y<a.y-6)return false;
+   if(a.y<item.y-foot-10)return false;
+   const sx=Math.round(a.x)-x,sy=Math.round(a.y)-y;
+   return sx+24>left&&sx-24<left+tile.width&&sy-6>top&&sy-50<top+tile.height;
+  });
+  // A crown rooted in front of a landmark can hide the thing the party came
+  // to inspect. Fade that cover while the landmark is in range, the same way
+  // a crown over a walker fades, without moving the tile.
+  const mark=nearby(p);
+  const landmarkCover=mark>=0&&item.y>sites[mark][1]&&Math.hypot(item.x-sites[mark][0],item.y-sites[mark][1])>4&&(()=>{
+   const [sx,sy]=sites[mark];
+   return sx+28>left&&sx-28<left+tile.width&&sy+12>top&&sy-36<top+tile.height;
+  })();
+  if(cover||landmarkCover){g.globalAlpha=combat?.16:.42;occluded=true}
   g.drawImage(tile,left,top);g.globalAlpha=1;
  }
  if(!heroDrawn)actors.draw(g,state,x,y);
- if(occluded){
-  g.globalAlpha=.92;
+ if(occluded&&!combat){
+  // The faded crown still tints the scene. The party redraws on top so a
+  // dark cat stays readable without punching a hole in the forest.
   actors.draw(g,state,x,y);
-  g.globalAlpha=1;
+ }
+ if(combat){
+  // Plants paint first so a warning body can sit in the scene. The party
+  // then paints on top, otherwise a connecting swing hides the attacker
+  // under the plant and the hit pose reads as a streak.
+  drawFoes(state,x,y,w,h);
+  actors.draw(g,state,x,y);
+  // Companion swings last many ticks, so waiting until nobody is mid-swing
+  // hid the fold, drawback, swell and curl for most of a telegraph. Paint
+  // the warning body over idle cats, then put a striking cat back on top.
+  let warned=false;
+  for(const e of state.arena.enemies){
+   if(e.hp<=0||!e.telegraph)continue;
+   const px=Math.round(e.x)-x,py=Math.round(e.y)-y;
+   if(px<-40||py<-40||px>w+40||py>h+40)continue;
+   drawPlant(e,px,py,state);
+   if(e.maxHp){
+    const bar=py-100;
+    g.fillStyle='#1b2421';g.fillRect(px-19,bar,38,6);
+    g.fillStyle='#ff826b';g.fillRect(px-18,bar+1,36*e.hp/e.maxHp,4);
+   }
+   warned=true;
+  }
+  if(warned){
+   actors.draw(g,state,x,y,a=>{
+    const sw=anim.swings.get(a.id);
+    const age=sw?lastTick-(sw.start||0):99;
+    return !!(sw&&age>=0&&age<=18);
+   });
+  }
+  actors.drawStrikes(g,state);
  }
   if(!reduced()&&!frozen()){
   for(let j=0;j<30;j++){
@@ -547,9 +742,42 @@ function paint(){
    g.fillStyle=j%2?'#c46a2acc':'#d8a84acc';
    g.fillRect(a,b,3,2);g.fillRect(a+2,b+1,2,1);
   }
+  const puddles=[[1018,1088],[1068,1104],[1032,1136],[990,1018],[556,1954],[720,1668],[236,1208],[1090,1028]];
+  for(let i=0;i<puddles.length;i++){
+   const [wx,wy]=puddles[i];
+   const px=wx-x,py=wy-y;
+   if(px<-8||py<-8||px>w+8||py>h+8)continue;
+   const gleam=Math.sin(time*2.4+i)*0.5+0.5;
+   g.fillStyle=gleam>.55?'#d6f0d8aa':'#68c8b766';
+   g.fillRect(px+Math.round(gleam*4),py,3,1);
+  }
+  if(y<520){
+   g.fillStyle='#d6e8c428';
+   for(let j=0;j<6;j++){
+    const mist=Math.round((time*7+j*70-x*.2)%(w+40))-20;
+    g.fillRect(mist,18+j*7,28,2);
+   }
+  }else if(y>1480){
+   g.fillStyle='#1a3a3222';
+   for(let j=0;j<5;j++){
+    const mist=Math.round((time*5+j*86-x*.15)%(w+50))-24;
+    g.fillRect(mist,h-46-j*9,36,3);
+   }
+  }
+  // Verge grass ticks sway in place. They stay off the road so walkers
+  // and warning shapes keep a clear silhouette.
+  for(let j=0;j<14;j++){
+   const wy=y+40+((j*97)%Math.max(80,h-90));
+   const side=j%2?1:-1;
+   const wx=Math.round(roadX(wy)-x+side*(58+(j%5)*4));
+   if(wx<4||wx>w-6)continue;
+   const sway=Math.round(Math.sin(time*2.2+j)*2);
+   g.fillStyle=j%3?'#3f7a38':'#6aa044';
+   g.fillRect(wx+sway,wy-6,1,6);
+   g.fillRect(wx+2+sway,wy-4,1,4);
+  }
  }
  const i=nearby(p);
- const combat=state.mode==='combat';
  const ambush=inReach();
  $('combat').hidden=!combat;
  $('inspect').hidden=combat||ambush?false:i<0;
@@ -599,6 +827,8 @@ async function boot(){
    fraction=stepped.accumulator;
    ticks=stepped.ticks;
    for(let n=0;n<stepped.ticks;n++)tick();
+  }else if(frozen()&&actors){
+   actors.advance(state,0,false,true);
   }
   performance.mark('ra07b-sim-end');
   const sim=performance.now()-cpu0;

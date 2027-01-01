@@ -72,6 +72,19 @@ export function landscape(){
   }
  }
  c.putImageData(pix,0,0);
+ // Cooler harbour haze in the north, warmer shade in the south canopy.
+ for(let y=250;y<H;y++){
+  const north=clamp((720-y)/470,0,1);
+  const south=clamp((y-1500)/760,0,1);
+  if(north>0){
+   c.fillStyle=`rgba(126,176,168,${(north*0.16).toFixed(3)})`;
+   c.fillRect(0,y,W,1);
+  }
+  if(south>0){
+   c.fillStyle=`rgba(18,42,34,${(south*0.10).toFixed(3)})`;
+   c.fillRect(0,y,W,1);
+  }
+ }
  for(let i=0;i<9000;i++){
   const x=r(W),y=250+r(H-250);
   if(Math.abs(x-roadX(y))<58)continue;
@@ -212,7 +225,7 @@ export function landscape(){
   [292,980,2],[368,836,0],[248,692,6],[354,548,1],[276,410,5],
   [980,1960,2],[904,1796,6],[1018,1644,0],[936,1488,5],[888,1180,2],
   [972,1020,6],[910,868,0],[996,712,5],[868,556,1],[948,418,3],
-  [470,1888,6],[508,1712,0],[438,1564,5],[492,1410,2],[456,1256,6],
+  [428,1888,6],[508,1712,0],[438,1564,5],[492,1410,2],[456,1256,6],
   [820,1884,5],[786,1708,1],[844,1544,0],[808,1380,6],[832,1216,2],
   [548,980,5],[760,960,6],[430,860,1],[790,860,0],
   [390,560,3],[860,500,4],[520,430,4],[790,390,3],[430,340,4],[900,318,4],
@@ -220,17 +233,21 @@ export function landscape(){
   [150,860,1],[230,700,0],[180,540,6],[250,400,3],
   [1160,1920,6],[1040,1760,2],[1170,1600,1],[1050,1440,0],[1164,1280,6],
   [1178,960,1],[1056,800,0],[1160,640,6],[1044,500,3],[980,360,4],[360,300,4],
-  [300,1860,5],[340,1540,5],[310,1220,5],[280,900,5],[330,620,5],
+  [300,1860,5],[340,1540,5],[318,1248,5],[280,900,5],[330,620,5],
   [1020,1880,5],[980,1560,5],[1010,1260,5],[960,940,5],[1000,680,5]
  ];
  for(const [x,y,kind] of plantings){
+  // Keep the walking trails open. Understory on the path hid the party.
+  if(onTrail[(floor(y)*W+floor(x))*4+3])continue;
   if(open(x,y)&&kind<5)continue;
   const tile=kind===4?trees[4]:kind===5?trees[5]:kind===3?trees[3]:trees[kind%3];
   const foot=kind===4?198:kind===5?118:kind===3?214:190;
   shadow(x,y,kind===5?28:kind===4?36:52);
   put(tile,x,y,foot,kind===5?[8,5]:kind===4?[8,6]:[12,7]);
  }
- for(const [x,y] of [[496,2065],[850,1792],[396,1328],[895,1110],[803,617],[476,362],[868,350]]){
+ // The south ketapang sits west of the van. At 496,2065 its crown covered the
+ // inspect approach and hid the landmark the party had walked up to read.
+ for(const [x,y] of [[392,2096],[850,1792],[396,1328],[895,1110],[803,617],[476,362],[868,350]]){
   shadow(x,y,74);put(almond,x,y,231,[14,8]);
  }
  function concrete(x,y,w,h){
@@ -373,6 +390,79 @@ export function landscape(){
  for(const [x,y] of [[700,1760],[640,1488],[590,980],[700,520]]){
   box(x,y,18,2,'#3a3428aa');box(x+4,y-2,8,2,'#5c5340');
  }
+ // Landmark dressing kept beside the inspect tiles, never on combat ground.
+ for(const [x,y,w,h,k] of [
+  [548,1936,14,3,'#8a4a2a'],[582,1948,9,2,'#c46a2a'],[612,1928,11,2,'#6a3a22'],
+  [708,1648,7,2,'#c4b07a'],[724,1656,5,2,'#8a724c'],[752,1642,6,2,'#6a5438'],
+  [214,1188,16,3,'#2d5a38'],[228,1196,12,2,'#4c8339'],[268,1174,10,2,'#1a3a38'],
+  [1008,1004,18,3,'#8d472e'],[1036,1012,10,2,'#ca6c35'],[1112,996,14,3,'#72553d'],
+  [430,690,8,2,'#c4a462'],[468,702,6,2,'#8d7546'],[512,688,7,2,'#6e5e38'],
+  [640,348,10,2,'#c9b684'],[688,352,8,2,'#8a8770']
+ ]){
+  if(inClearing(x,y,4))continue;
+  box(x,y,w,h,k);
+ }
+ // Readable landmark props: crates by the van, a wet bench at the shelter,
+ // sandbags at the bunker, spare pipe at the pump, and a rail crate at the lookout.
+ for(const [x,y,draw] of [
+  [612,1968,()=>{box(0,0,16,10,'#132e2c');box(1,1,14,8,'#8a4a2a');box(1,1,14,2,'#c46a2a');box(6,3,3,5,'#6a3a22')}],
+  [768,1668,()=>{box(0,6,22,4,'#132e2c');box(1,7,20,2,'#8d5538');box(2,2,3,6,'#563831');box(17,2,3,6,'#563831');box(0,0,22,3,'#dc9652')}],
+  [198,1218,()=>{for(let i=0;i<3;i++){box(i*9,i%2,10,6,'#132e2c');box(i*9+1,i%2+1,8,4,'#8a8464');box(i*9+2,i%2+1,6,1,'#c9b991')}}],
+  [1148,1018,()=>{box(0,4,28,6,'#132e2c');box(1,5,26,4,'#8d472e');box(1,5,26,1,'#efb365');box(12,0,5,12,'#72553d')}],
+  [612,368,()=>{box(0,4,14,8,'#132e2c');box(1,5,12,6,'#5c5a46');box(1,5,12,1,'#d0be86');box(5,0,4,6,'#3a5554')}]
+ ]){
+  if(inClearing(x,y,8)||sites.some(([u,v])=>Math.hypot(u-x,v-y)<36))continue;
+  c.save();c.translate(x,y);draw();c.restore();
+ }
+ for(const [x,y] of [[556,1954],[598,1962],[720,1668],[236,1208],[1090,1028],[486,714],[652,360]]){
+  if(inClearing(x,y,6))continue;
+  oval(x,y,7,2,'#2a555866');oval(x+1,y,4,1,'#68c8b755');
+ }
+ for(let i=0;i<48;i++){
+  const y=340+r(H-400),x=roadX(y)+(r(2)?1:-1)*(54+r(18));
+  if(inClearing(x,y,10)||sites.some(([u,v])=>Math.hypot(u-x,v-y)<64))continue;
+  box(x,y,2,7,'#2a4a30');box(x-2,y+2,6,1,'#4c8339');box(x+1,y-1,2,2,'#99bd3b');
+ }
+ // Heliconia, ginger and drainage lips sit on the verge. The road centre
+ // stays open so the party and the telegraph shapes stay readable.
+ for(let i=0;i<70;i++){
+  const y=360+r(H-460),side=r(2)?1:-1;
+  const x=roadX(y)+side*(70+r(24));
+  if(inClearing(x,y,10)||sites.some(([u,v])=>Math.hypot(u-x,v-y)<58))continue;
+  if(posts.some(([u,v])=>Math.hypot(u-x,v-y)<46))continue;
+  const tall=10+r(10);
+  box(x,y-tall,2,tall,'#1a3a28');
+  box(x-3,y-tall+2,7,3,pick(['#d4542a','#e8a034','#c43a28']));
+  box(x-1,y-tall,4,2,'#f0d070');
+  box(x-4,y-4,8,2,'#2d6a34');
+  box(x+2,y-7,5,2,'#4c8339');
+ }
+ for(const [x,y] of [[612,1710],[688,1396],[574,1088],[704,760],[590,470]]){
+  if(inClearing(x,y,6))continue;
+  box(x,y,16,5,'#1a2422');
+  box(x+1,y+1,14,3,'#4a5248');
+  for(let i=0;i<4;i++)box(x+2+i*3,y+1,1,3,'#2a3330');
+  box(x+2,y+1,12,1,'#8a8770');
+ }
+ // Fallen ketapang leaves, exposed roots and moss lips along the verge.
+ // Kept off the road centre so the party stays readable.
+ for(let i=0;i<220;i++){
+  const y=340+r(H-400),side=r(2)?1:-1;
+  const x=roadX(y)+side*(48+r(22));
+  if(inClearing(x,y,6)||sites.some(([u,v])=>Math.hypot(u-x,v-y)<52))continue;
+  if(r(3)===0){
+   box(x,y,4,2,'#c4a050');box(x+2,y+1,3,1,'#8a6a30');box(x-1,y+2,3,1,'#3a2a18');
+  }else if(r(3)===1){
+   line(x,y,x+side*(8+r(10)),y+4+r(6),bark,2);
+   box(x+side*3,y+2,2,1,'#a17449');
+  }else{
+   box(x,y,5,2,'#2d5a38');box(x+1,y-1,3,1,'#4c8339');
+  }
+ }
+ for(const [x,y] of [[598,1868],[640,1744],[688,1588],[612,1422],[690,1288],[574,1120],[648,860],[612,540]]){
+  if(inClearing(x,y,8))continue;
+  box(x,y,10,2,'#3a342866');box(x+2,y-1,6,1,'#5c5340');
+ }
  // Sparse verge shrubs so the road edge stays readable.
  for(let i=0;i<90;i++){
   const y=300+r(H-320),x=roadX(y)+(r(2)?1:-1)*(80+r(28));
@@ -380,7 +470,8 @@ export function landscape(){
   c.drawImage(pick(shrubs),round(x)-46,y-49);
  }
  // Foreground canopy lips that occlude the path without blocking it.
- for(const [x,y] of [[560,1788],[748,1510],[538,1210],[772,1004],[560,724],[742,492],[600,1880]]){
+ // The lip at 600,1880 sat on the van inspect tile and buried the landmark.
+ for(const [x,y] of [[560,1788],[748,1510],[538,1210],[772,1004],[560,724],[742,492],[688,1864]]){
   const tile=surface(200,110,()=>{
    for(let j=0;j<22;j++)bush(18+r(164),34+r(40),16+r(14),palettes[j%3]);
    for(let j=0;j<7;j++)creeper(24+j*24,18,32+r(24));

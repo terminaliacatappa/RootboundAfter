@@ -55,6 +55,8 @@ for(const [w,h] of viewports){
    const s=window.__ra07b.state;
    const p=s.party.find(a=>a.id===s.playerId);
    p.x=x;p.y=y;
+   const kaya=s.party.find(a=>a.id!==s.playerId);
+   if(kaya){kaya.x=x-16;kaya.y=y+12}
   },[scene.x,scene.y]);
   await page.waitForTimeout(220);
   const shot=await page.screenshot({type:'png'});
