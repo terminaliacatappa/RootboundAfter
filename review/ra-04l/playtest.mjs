@@ -16,9 +16,9 @@ export { PLAYTEST_STARTING_FOCUS };
 
 function entryLabel(backend) {
   try {
-    return peekPlaytestSave(backend) == null ? 'Enter camp' : 'Continue';
+    return peekPlaytestSave(backend) == null ? 'Enter park' : 'Continue';
   } catch {
-    return 'Enter camp';
+    return 'Enter park';
   }
 }
 
@@ -110,6 +110,7 @@ export async function bootPlaytest({
   const locks = browserLocksBackend(win);
   let session = null;
   let entered = false;
+  let model, park;
 
   function syncChrome() {
     const record = session?.coordinator?.current?.() ?? null;
@@ -117,6 +118,7 @@ export async function bootPlaytest({
     const showPlay = entered && !overlay && !campIsOpen(campRoot) && !battleIsOpen(battleRoot);
     entry.hidden = entered;
     hub.hidden = !showPlay;
+    park?.show(showPlay);
     if (!entered) {
       enter.disabled = false;
       enter.textContent = entryLabel(backend);
@@ -145,12 +147,12 @@ export async function bootPlaytest({
     entered = true;
     if (!doc.hidden) await session.load();
     else session.sync();
-    if (session.camp) {
-      const state = session.runtime.getState();
-      if (state.save?.run || state.save?.report) session.camp.open('expedition');
-      else session.camp.open('camp');
+    const state = session.runtime.getState();
+    if (session.camp && model) {
+      const { createPark } = await import('./park.mjs');
+      park = createPark(hub, session.camp, model, syncChrome);
+      if (!state.save?.run && !state.save?.report) session.camp.close();
     }
-    session.sync();
     syncChrome();
     return session;
   }
@@ -159,7 +161,7 @@ export async function bootPlaytest({
   enter.textContent = 'Loading…';
   try {
     const res = await win.fetch?.('../../freddie.glb');
-    if (res?.ok) win.prepareActors?.(await res.arrayBuffer());
+    if (res?.ok) { model = await res.arrayBuffer(); win.prepareActors?.(model); }
   } catch {}
   enter.disabled = false;
   enter.textContent = entryLabel(backend);
@@ -176,6 +178,7 @@ export async function bootPlaytest({
     win.setTimeout?.(syncChrome, 0);
   });
 
+  new MutationObserver(syncChrome).observe(campRoot, { attributes: true, attributeFilter: ['hidden'] });
   const api = {
     get session() { return session; },
     get runtime() { return session?.runtime; },

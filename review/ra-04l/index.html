@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="../../battle.css">
 <link rel="stylesheet" href="../ra-04j/presenter.css">
 <link rel="stylesheet" href="./playtest.css">
+<link rel="stylesheet" href="./park.css">
 </head>
 <body class="ra-04l">
 <div id="entry">
@@ -20,10 +21,12 @@
   </div>
 </div>
 <div id="hub" hidden>
-  <div class="wordmark"><span>Rootbound</span><h1>After</h1></div>
-  <div id="hub-launch">
-    <button type="button" id="open-camp">Camp</button>
-  </div>
+  <canvas id="park-field" aria-label="Coastal Park. Drag to walk or use arrow keys."></canvas>
+  <button id="open-camp" type="button">Park ledger</button>
+  <div id="park-labels"></div>
+  <div id="park-stick" hidden><i></i></div>
+  <div id="park-hint">Drag to walk · Tap a sign to visit</div>
+  <button id="park-action" type="button" hidden></button>
 </div>
 <div id="camp" hidden></div>
 <div id="battle" hidden></div>
