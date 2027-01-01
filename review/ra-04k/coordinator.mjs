@@ -263,27 +263,16 @@ export function createRecoveryCoordinator({
     const mode = liveState().mode;
     return presenterState
       && presenterState.destroyed !== true
+      && !presenterState.resultNotified
       && presenterState.rendered != null
       && (mode === 'resume' || mode === 'settle');
   }
 
-  async function restoreCombatIfNeeded() {
-    if (!presenterRef || typeof presenterRef.syncLifecycle !== 'function') return;
-    presenterRef.syncLifecycle();
-    const state = liveState();
-    if (state.suspended || state.presentation?.screen === 'suspended') return;
-    if (state.mode === 'resume' || state.mode === 'settle') {
-      const presenterState = presenterRef.getState();
-      if (!presenterState.rendered
-        || presenterState.rendered.generation !== state.generation
-        || presenterState.rendered.rev !== (state.rev == null ? 0 : state.rev)) {
-        presenterRef.present({
-          kind: state.mode === 'settle' ? 'settle' : 'resume',
-          generation: state.generation,
-          rev: state.rev == null ? 0 : state.rev,
-        });
-      }
-    }
+  // A saved encounter is not necessarily on screen. Never enter a battle
+  // from camp just because a reload recovered a turn checkpoint.
+  function restoreVisibleSurface() {
+    if (battleVisible()) presenterRef.syncLifecycle();
+    if (!battleVisible()) refreshCamp();
   }
 
   function refreshCamp() {
@@ -300,12 +289,10 @@ export function createRecoveryCoordinator({
     syncing = true;
     epoch += 1;
     try {
-      presenterRef?.syncLifecycle?.();
-      const record = render();
-      if (record.mode !== RECOVERY_MODES.SUSPENDED && record.mode !== RECOVERY_MODES.UNLOADED) {
-        if (!battleVisible()) refreshCamp();
-      }
-      return record;
+      const record = currentRecord();
+      if (record.mode === RECOVERY_MODES.SUSPENDED) presenterRef?.syncLifecycle?.();
+      else if (record.mode !== RECOVERY_MODES.UNLOADED) restoreVisibleSurface();
+      return render();
     } finally {
       syncing = false;
     }
@@ -318,6 +305,10 @@ export function createRecoveryCoordinator({
     if (!record.actions.includes(actionId) && !record.controls.some((entry) => entry.id === actionId)) {
       return { status: 'rejected', reason: 'action-unavailable' };
     }
+    const live = tokens();
+    if (!control || control.generation !== live.generation || control.rev !== live.rev) {
+      return { status: 'stale', reason: 'session-invalid' };
+    }
     const capturedEpoch = epoch;
     busy = true;
     try {
@@ -325,29 +316,21 @@ export function createRecoveryCoordinator({
         if (record.mode !== RECOVERY_MODES.CONFIRMED_SAVE_FAILURE) {
           return { status: 'rejected', reason: 'retry-not-allowed' };
         }
-        const stamp = control ?? tokens();
+        const stamp = control;
         const result = presenterRef && battleVisible()
-          ? await presenterRef.retrySave(presenterRef.getRenderedTokens?.() ?? stamp)
+          ? await presenterRef.retrySave(stamp)
           : await runtime.retrySave({ generation: stamp.generation, rev: stamp.rev });
         if (capturedEpoch !== epoch || destroyed) return { status: 'stale', reason: 'session-invalid' };
-        await restoreCombatIfNeeded();
-        refreshCamp();
+        restoreVisibleSurface();
         render();
         return result;
       }
       if (actionId === 'reload' || actionId === 'reacquire' || actionId === 'reread') {
-        if (actionId === 'reload' && record.mode !== RECOVERY_MODES.UNCERTAIN_SAVE
-          && record.mode !== RECOVERY_MODES.INACCESSIBLE_STORAGE
-          && record.mode !== RECOVERY_MODES.MALFORMED_SAVE
-          && record.mode !== RECOVERY_MODES.FUTURE_SAVE) {
-          // Uncertain outcome must use reload. Other reread actions are separate.
-        }
         if (record.autoRetry) return { status: 'rejected', reason: 'auto-retry-forbidden' };
         const loader = typeof runtime.reload === 'function' ? runtime.reload : runtime.load;
         const result = await loader.call(runtime);
         if (capturedEpoch !== epoch || destroyed) return { status: 'stale', reason: 'session-invalid' };
-        await restoreCombatIfNeeded();
-        refreshCamp();
+        restoreVisibleSurface();
         render();
         return result;
       }

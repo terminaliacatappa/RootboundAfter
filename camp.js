@@ -437,7 +437,7 @@ window.createCamp=function(options={}){
      '<div class="cp-pack">'+icons.pack+' Pack '+(Object.keys(r.bag||{}).length?cost(r.bag,false):'empty')+'</div>'+
      (r.bonus?.length?note(r.bonus.join(' · ')):'')+
      heading('Encounter interrupted')+
-     note(legacy?'Choose the interrupted route to retry this encounter.':'Retry this encounter from the saved boundary.')+
+     note(legacy?'Choose the interrupted route to retry this encounter.':'Try this battle again with the party you started with.')+
      (choices.every(([,i])=>branchFocus('retry',i)!=null)?'':note('Starting Focus must be supplied before a battle can begin.'))+
      choices.map(([o,i])=>o?card('<div><strong>'+esc(o.name)+'</strong>'+note(effect(o))+'</div>',btn('retry:'+r.step+':'+i,'Retry',false,'cp-gold')):'').join('')
  }
@@ -447,12 +447,10 @@ window.createCamp=function(options={}){
    return miniParty(r.party.map(u=>({...u,hp:hp.get(u.id)??u.hp})))
  }
  function resumeEncounter(r){
-   const cp=r.checkpoint||{};
    return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
      routeBar(r)+checkpointParty(r)+
      heading('Battle saved')+
-     note('Resume the committed encounter. This does not restart the fight.')+
-     note('Checkpoint '+esc(cp.id||'')+' · turn '+(cp.seq??''))+
+     note('Your party is ready to pick up where you left off.')+
      btn('resume','Resume encounter',false,'cp-wide cp-gold')
  }
  function pendingSettlement(r){
@@ -461,7 +459,7 @@ window.createCamp=function(options={}){
    return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
      routeBar(r)+checkpointParty(r)+
      heading(outcome)+
-     note('Battle result saved. Acknowledge to apply the committed settlement.')+
+     note('Your result is saved. Confirm it to continue.')+
      btn('ack','Acknowledge result',false,'cp-wide cp-gold')
  }
  function reward(factor){
@@ -793,7 +791,12 @@ window.createCamp=function(options={}){
    if(dead||busy||root.hidden||!target||!root.contains(target)||target.disabled)return;
    const raw=target.dataset.cp??target.getAttribute?.('data-cp')??'';
    const [act,a,b]=String(raw).split(':');
-   if(bound){void injectedClick(target,act,a,b);return}
+   if(bound){
+     void injectedClick(target,act,a,b).finally(()=>{
+       if(!dead)options.onCampAction?.()
+     });
+     return
+   }
    const was=section;message='';
    if(act==='close'){if(section==='report'){s.report=null;save()}return close()}
    if(act==='back'){

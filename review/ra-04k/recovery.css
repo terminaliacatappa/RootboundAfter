@@ -56,28 +56,43 @@
 }
 .ra-recovery-btn:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
 
-body.ra-04k .cp-alert { display: none !important; }
+body.ra-04k:has(.ra-recovery:not([hidden])) .cp-alert { display: none !important; }
 body.ra-04k .bt-recovery { display: none !important; }
 
 #dev-tools {
   position: relative;
-  z-index: 120;
+  z-index: 150;
   max-width: 100%;
-  margin: 0 10px 8px;
+  margin: env(safe-area-inset-top) 10px 0;
   font: 13px/1.3 ui-sans-serif, system-ui, sans-serif;
   color: #d7e6df;
 }
-body.ra-04k .cp-overlay {
-  padding-top: max(118px, calc(env(safe-area-inset-top) + 104px));
+body.ra-04k { --tools: calc(54px + env(safe-area-inset-top)); }
+body.ra-04k .cp-overlay:not([hidden]) { padding-top: var(--tools); }
+body.ra-04k .ra-battle { top: var(--tools); }
+body.ra-04k .cp-overlay .cp-btn { min-height: 44px; min-width: 44px; }
+body.ra-04k .ra-recovery { top: var(--tools); overflow-y: auto; }
+body.ra-04k .ra-recovery-panel, body.ra-04k .ra-recovery-banner { box-sizing: border-box; }
+body.ra-04k .ra-recovery[data-surface="overlay"] { align-items: safe center; }
+body.ra-04k:has(.ra-recovery[data-surface="banner"]) .cp-overlay:not([hidden]) {
+  padding-top: calc(var(--tools) + min(225px, 38dvh));
 }
-body.ra-04k .ra-battle {
-  top: max(118px, calc(env(safe-area-inset-top) + 104px));
+body.ra-04k .ra-recovery[data-surface="banner"] {
+  height: min(225px, 38dvh);
+  padding-block: 6px 10px;
+  pointer-events: auto;
 }
+body.ra-04k .ra-recovery-banner { margin: 0; overflow-y: auto; max-height: 100%; }
+body.ra-04k .ra-recovery[data-mode="malformed-save"],
+body.ra-04k .ra-recovery[data-mode="future-save"],
+body.ra-04k .ra-recovery[data-mode="inaccessible-storage"] { background: #102027; }
+#open-camp { display: block; margin: 28px auto; min-height: 44px; padding: 10px 20px; background: #ffe099; color: #102027; font: inherit; }
 #dev-tools summary {
   min-height: 44px;
   display: flex;
   align-items: center;
-  padding: 8px 10px;
+  box-sizing: border-box;
+  padding: 6px 10px;
   background: #0b1c22;
   border: 1px solid #42635a;
   cursor: pointer;
@@ -94,15 +109,10 @@ body.ra-04k .ra-battle {
 #dev-tools button {
   min-height: 44px;
   text-align: left;
-  padding: 8px 10px;
+  box-sizing: border-box;
+  padding: 6px 10px;
 }
-#status {
-  position: relative;
-  z-index: 5;
-  margin: 0;
-  padding: max(10px, env(safe-area-inset-top)) 14px 8px;
-  font: 14px/1.3 ui-sans-serif, system-ui, sans-serif;
-}
+#status { display: none; }
 html, body { margin: 0; overflow-x: hidden; background: #102027; color: #fff1c8; }
 @media (prefers-reduced-motion: reduce) {
   .ra-recovery-btn { transition: none; }

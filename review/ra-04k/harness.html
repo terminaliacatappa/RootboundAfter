@@ -16,6 +16,7 @@
   <summary>Developer recovery controls</summary>
   <div class="dev-grid" id="dev-grid"></div>
 </details>
+<button type="button" id="open-camp">Open park ledger</button>
 <div id="camp" hidden></div>
 <div id="battle" hidden></div>
 <div id="recovery" hidden></div>
@@ -94,6 +95,7 @@
       battleRoot: document.getElementById('battle'),
       recoveryRoot: document.getElementById('recovery'),
       background,
+      onChange: refresh,
       reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true,
     });
     if (!document.hidden) await session.load();
@@ -150,6 +152,10 @@
       holdOther(other) { otherWriter = other; },
     });
     if (result.reload) await session.runtime.reload();
+    // Simulate a transient quota/readback error only once.
+    storage.failSet = null;
+    storage.failGetAfterSet = false;
+    if (id === 'uncertain-outcome') storage.failGet = null;
     if (session.camp) {
       const state = session.runtime.getState();
       if (state.save?.run || state.save?.report) session.camp.open('expedition');
@@ -183,7 +189,11 @@
     button.type = 'button';
     button.dataset.scenario = id;
     button.textContent = labels[id] ?? id;
-    button.addEventListener('click', () => { void runScenario(id); });
+    button.addEventListener('click', async () => {
+      document.getElementById('dev-tools').open = false;
+      grid.inert = true;
+      try { await runScenario(id); } finally { grid.inert = false; }
+    });
     grid.appendChild(button);
   }
 
@@ -193,16 +203,7 @@
   } catch {}
 
   await boot();
-  document.getElementById('camp').addEventListener('click', () => setTimeout(() => {
-    session?.sync();
-    refresh();
-  }, 40));
-  document.getElementById('recovery').addEventListener('click', () => setTimeout(refresh, 40));
-  document.getElementById('battle').addEventListener('click', () => setTimeout(() => {
-    session?.sync();
-    refresh();
-  }, 80));
-
+  document.getElementById('open-camp').onclick = () => session.camp.open();
   window.RA04KHarness = {
     get session() { return session; },
     get runtime() { return session?.runtime; },

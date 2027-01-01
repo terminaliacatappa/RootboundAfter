@@ -39,7 +39,8 @@ export function createRecoveryView({
   function render(record) {
     if (closed) return;
     last = record;
-    if (!record || record.surface === 'hidden') {
+    // Camp and combat already show the ordinary route and battle prompts.
+    if (!record || record.surface === 'hidden' || (record.surface === 'banner' && !record.controls.length)) {
       clear();
       return;
     }
@@ -72,7 +73,7 @@ export function createRecoveryView({
       button.textContent = control.label;
       stamp(button, stampTokens);
       button.addEventListener('click', () => {
-        handlers.onAction?.(control.id, readTokens(button) ?? stampTokens);
+        if (root.contains(button)) handlers.onAction?.(control.id, readTokens(button));
       });
       actions.appendChild(button);
     }

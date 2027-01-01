@@ -61,6 +61,7 @@ export function createIntegratedSession({
   autoEnemy,
   clock,
   onResult,
+  onChange,
 } = {}) {
   const focusFixture = requireFocus(startingFocus);
   if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
@@ -94,6 +95,7 @@ export function createIntegratedSession({
   coordinator = createRecoveryCoordinator({
     runtime,
     view,
+    onChange,
   });
 
   async function afterLifecycle() {
@@ -141,25 +143,29 @@ export function createIntegratedSession({
       runtime,
       combat,
       startingFocus: focusFixture,
+      onCampAction: () => coordinator.render(),
     });
   }
 
   coordinator.bind({ camp, presenter });
 
+  let loading;
   async function load() {
+    if (destroyed) return { status: 'rejected', reason: 'destroyed' };
+    if (!loading) loading = initialize();
+    await loading;
+    return runtime.getState();
+  }
+
+  async function initialize() {
     if (destroyed) return { status: 'rejected', reason: 'destroyed' };
     initCount += 1;
     if (documentTarget?.visibilityState === 'hidden') {
       coordinator.syncLifecycle();
       return runtime.getState();
     }
-    const loaded = await runtime.load();
-    if (camp) {
-      if (loaded.save?.run || loaded.save?.report) camp.open('expedition');
-      else camp.open('camp');
-    }
-    coordinator.syncLifecycle();
-    return loaded;
+    await runtime.load();
+    if (!destroyed) coordinator.syncLifecycle();
   }
 
   async function destroy() {

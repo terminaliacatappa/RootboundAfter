@@ -19,22 +19,23 @@ The approved runtime `attach()` remains the only lifecycle owner. The session
 observes those handlers after they settle, then calls `coordinator.syncLifecycle()`.
 No second visibility owner is registered.
 
-## Interface limitations for Codex review
+## Independent review
 
-1. `camp.js` resume copy still prints `Checkpoint <id> · turn <seq>`. This patch
-   cannot edit `camp.js`. The coordinator banner uses player language only.
-2. `camp.js` recovery alerts still say “Save unavailable” / “read-only”. Harness
-   CSS hides `.cp-alert` and presenter `.bt-recovery` so the unified overlay is
-   the player-facing recovery surface.
-3. `camp.css` `.cp-btn` min-height is 42px. Recovery controls in this folder are
-   44px. Camp control height needs a later approved CSS patch.
-4. Runtime reacquisition is `reload()` / `load()`. There is no separate approved
-   `acquireWriter` export on the runtime.
-5. RA-04F lumps writer conflict with missing locks, and malformed with
-   inaccessible storage. The coordinator splits those using the same snapshot
-   fields.
-6. Starting Focus and between-battle Focus retention remain owner decisions.
-   The harness uses explicit fixture `HARNESS_STARTING_FOCUS = 1`.
+Injected camp actions notify the coordinator on completion. Rendering recovery
+status no longer navigates away from an open camp section. Recovery controls
+capture their rendered tokens. Reload after an uncertain battle start waits for
+Resume, and restored results can be acknowledged on the first tap.
+
+Camp recovery copy omits internal identifiers. The harness scopes larger camp
+controls and opaque blocking messages to its own layout. Writer reacquisition
+uses runtime reload/load. Production integration remains deferred.
+
+Starting Focus and between-battle retention remain owner decisions. The harness
+uses an explicit starting Focus fixture of 1.
+
+Seven additional regression cases bring the suite to 551 passing. Reduced-motion
+Chromium checks covered five-stop clears and recovery scenarios at 375×667,
+390×844 and 430×932. Safari and Home Screen testing remain outstanding.
 
 ## Isolation
 
