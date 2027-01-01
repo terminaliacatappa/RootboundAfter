@@ -7,3 +7,5 @@
 Next work should preserve stepPatrol → stepScout → stepTrail. Prioritize solid cover during attacks and pursuit, then extraction and run continuity. Preserve the ability to run C and D independently. Keep the morning handoff separate from renderer work.
 
 - RA-07E landed at 7ff885c. RA-07F adds optional stepField over stepPatrol with cover-aware battle and short detours. No change to the renderer entry point. See ra-07f/notes.md. Next address extraction and run continuity, keeping stepField as the field tick.
+
+- RA-07F landed at 3e102e8. RA-07G adds a run wrapper, two provisional exits, item-based extraction, defeat reports and a snapshot codec. Next add isolated save/reload integration, lifecycle and writer handling without touching campaign data. Keep run.result authoritative over field.mode. See ra-07g/notes.md.
