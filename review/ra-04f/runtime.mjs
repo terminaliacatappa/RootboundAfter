@@ -101,12 +101,10 @@ export function createCampRuntime({
   let windowTarget = null;
   let operationCount = 0;
 
-  const onVisibility = () => {
-    const hidden = documentTarget?.visibilityState === 'hidden';
-    return enqueueLifecycle(() => (hidden ? suspendInternal() : resumeInternal()));
-  };
-  const onPageHide = () => enqueueLifecycle(() => suspendInternal());
-  const onPageShow = (event) => enqueueLifecycle(() => resumeInternal(event));
+  const hidden = () => documentTarget?.visibilityState === 'hidden';
+  const onVisibility = () => hidden() ? suspend() : resume();
+  const onPageHide = () => suspend();
+  const onPageShow = () => hidden() ? suspend() : resume();
 
   function storeStatus() {
     return store.getStatus();
@@ -192,6 +190,9 @@ export function createCampRuntime({
       if (checkpointId === undefined) return reject('invalid', 'checkpoint-id-required');
       if (seq === undefined) return reject('invalid', 'sequence-required');
     }
+    const current = liveState();
+    if (input.generation !== current.generation) return reject('stale', 'session-invalid');
+    if (input.rev !== current.rev) return reject('stale', 'stale-revision');
     if (result) {
       for (const key of ['runId', 'step', 'branch', 'attempt', 'checkpointId', 'resultId']) {
         if (input[key] === undefined) return reject('invalid', 'result-identity-required');
@@ -211,7 +212,9 @@ export function createCampRuntime({
     if (blocked) return blocked;
     operationCount += 1;
     try {
+      const epoch = loadEpoch;
       const result = await work();
+      if (epoch !== loadEpoch) return reject('stale', 'session-invalid');
       return remember(result);
     } finally {
       operationCount -= 1;
@@ -230,7 +233,6 @@ export function createCampRuntime({
     try {
       const result = await controller.load();
       if (epoch !== loadEpoch) {
-        restoring = false;
         return decorate({
           ...liveState(),
           status: 'stale',
@@ -247,7 +249,8 @@ export function createCampRuntime({
   }
 
   async function load() {
-    if (loadTask && !suspended) return loadTask;
+    if (hidden() || suspended) return reject('rejected', 'runtime-suspended');
+    if (loadTask) return loadTask;
     const epoch = ++loadEpoch;
     const task = loadInternal(epoch).finally(() => {
       if (loadTask === task) loadTask = null;
@@ -394,33 +397,39 @@ export function createCampRuntime({
   }
 
   async function retrySave(input = {}) {
-    if (isPlainObject(input) && input.generation !== undefined
-      && input.generation !== liveState().generation) {
-      return reject('stale', 'session-invalid');
-    }
-    const result = await controller.retrySave();
-    return remember(result);
+    if (liveState().halted) return reject('halted', 'reload-required');
+    const missing = requireTokens(input);
+    if (missing) return missing;
+    return runMutation(() => controller.retrySave());
   }
 
-  async function suspendInternal() {
-    loadEpoch += 1;
-    loadTask = null;
-    restoring = false;
-    const result = await controller.suspend();
+  function suspend() {
+    // Invalidate synchronously. The browser may freeze the page before
+    // the next microtask. Only completion waits for earlier lifecycle work.
     suspended = true;
-    return remember(result);
+    restoring = false;
+    const epoch = ++loadEpoch;
+    loadTask = null;
+    const release = controller.suspend();
+    return enqueueLifecycle(async () => {
+      const result = await release;
+      return epoch === loadEpoch ? remember(result) : reject('stale', 'session-invalid');
+    });
   }
 
-  async function resumeInternal() {
-    return load();
-  }
-
-  async function suspend() {
-    return enqueueLifecycle(() => suspendInternal());
-  }
-
-  async function resume() {
-    return enqueueLifecycle(() => resumeInternal());
+  function resume() {
+    if (hidden()) return suspend();
+    const epoch = loadEpoch;
+    restoring = true;
+    return enqueueLifecycle(() => {
+      if (epoch !== loadEpoch) return reject('stale', 'session-invalid');
+      if (hidden()) {
+        void suspend();
+        return reject('rejected', 'runtime-suspended');
+      }
+      suspended = false;
+      return load();
+    });
   }
 
   function detachListeners() {
@@ -455,6 +464,7 @@ export function createCampRuntime({
     windowTarget.addEventListener('pagehide', onPageHide);
     windowTarget.addEventListener('pageshow', onPageShow);
     attached = true;
+    if (hidden()) void suspend();
     return getState();
   }
 
@@ -470,6 +480,8 @@ export function createCampRuntime({
   async function chooseBirdAppearance(input = {}) {
     const missing = requireTokens(input);
     if (missing) return missing;
+    const blocked = writesBlocked();
+    if (blocked) return blocked;
     const captured = { generation: input.generation, rev: input.rev };
     const live = liveState();
     if (live.save?.birdForm) {
