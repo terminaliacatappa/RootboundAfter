@@ -97,11 +97,11 @@ function readStop(stop) {
   if (!isPlainObject(stop) || !isNonBlankString(stop.name)) return { error: 'stop-malformed' };
   const loot = readMaterials(stop.loot);
   if (!loot) return { error: 'loot-invalid' };
-  if (stop.heal !== undefined && (!isFiniteNumber(stop.heal) || stop.heal < 0)) {
+  if (stop.heal !== undefined && (!isFiniteNumber(stop.heal) || stop.heal < 0 || stop.heal > 1)) {
     return { error: 'heal-invalid' };
   }
   if (stop.boost !== undefined) {
-    if (!BOOSTS.includes(stop.boost) || !isFiniteNumber(stop.amount)) {
+    if (!BOOSTS.includes(stop.boost) || !isCount(stop.amount) || !stop.amount) {
       return { error: 'boost-invalid' };
     }
   }
@@ -153,7 +153,7 @@ function readPartySnapshot(party, expectedIds) {
   return { party };
 }
 
-function filterEligibleParty(party, isEligible) {
+export function filterEligibleParty(party, isEligible) {
   if (!Array.isArray(party)) return { error: 'party-invalid' };
   const eligible = typeof isEligible === 'function' ? isEligible : campPartyEligible;
   const next = [];
@@ -164,6 +164,10 @@ function filterEligibleParty(party, isEligible) {
       keep = eligible(id);
     } catch {
       return { error: 'eligibility-threw' };
+    }
+    if (typeof keep !== 'boolean') {
+      if (keep instanceof Promise) keep.catch(() => {});
+      return { error: 'eligibility-invalid' };
     }
     if (keep) next.push(id);
   }
@@ -198,7 +202,7 @@ function applyStopEffects(run, stop) {
     if (stop.boost) {
       if (!isFiniteNumber(next[stop.boost])) return { error: 'boost-invalid' };
       const boosted = next[stop.boost] + stop.amount;
-      if (!Number.isFinite(boosted)) return { error: 'overflow' };
+      if (!Number.isSafeInteger(boosted)) return { error: 'overflow' };
       next[stop.boost] = boosted;
     }
     party.push(next);
@@ -245,9 +249,8 @@ function finishRun(save, result, factor, steps, isEligible) {
 export function departExpedition(save, { party, stops } = {}) {
   if (!isPlainObject(save)) return reply('invalid', save, 'save-not-object');
   if (save.run != null) return reply('rejected', save, 'run-already-active');
-  if (!isCount(save.count) || !Number.isSafeInteger(save.count + 1)) {
-    return reply('invalid', save, Number.isSafeInteger((save.count ?? 0) + 1) ? 'count-invalid' : 'overflow');
-  }
+  if (!isCount(save.count)) return reply('invalid', save, 'count-invalid');
+  if (!Number.isSafeInteger(save.count + 1)) return reply('invalid', save, 'overflow');
   if (!Array.isArray(save.party) || save.party.length === 0) {
     return reply('invalid', save, 'party-invalid');
   }
@@ -283,6 +286,9 @@ export function visitRouteStop(save, { step, branch, isEligiblePartyMember } = {
   const run = save.run;
   if (!isPlainObject(run)) return reply('rejected', save, 'no-active-run');
   if (run.pending === true) return reply('rejected', save, 'pending-combat');
+  if (run.pending !== false || run.checkpoint != null || run.battleStart != null || run.branch != null) {
+    return reply('invalid', save, 'route-with-battle');
+  }
   if (!isCount(step) || !isCount(branch)) return reply('invalid', save, 'step-or-branch-invalid');
   if (!isCount(run.step) || step !== run.step) return reply('stale', save, 'step-mismatch');
   if (!Array.isArray(run.stops) || run.step >= run.stops.length) {
@@ -323,6 +329,9 @@ export function retreatExpedition(save, { isEligiblePartyMember } = {}) {
   const run = save.run;
   if (!isPlainObject(run)) return reply('rejected', save, 'no-active-run');
   if (run.pending === true) return reply('rejected', save, 'pending-combat');
+  if (run.pending !== false || run.checkpoint != null || run.battleStart != null || run.branch != null) {
+    return reply('invalid', save, 'route-with-battle');
+  }
   if (!isCount(run.step) || !Array.isArray(run.stops) || run.step >= run.stops.length) {
     return reply('invalid', save, 'route-invalid');
   }

@@ -11,7 +11,7 @@ import {
   visitRouteStop as applyVisit,
   retreatExpedition as applyRetreat,
   dismissExpeditionReport as applyDismiss,
-  campPartyEligible,
+  campPartyEligible, filterEligibleParty,
 } from '../ra-04d/route.mjs';
 
 function isPlainObject(value) {
@@ -449,31 +449,28 @@ export function createRecoveryController({
     return null;
   }
 
-  function routeMutationGuard(input) {
-    if (!isPlainObject(input)) return snapshot('invalid', 'options-malformed');
-    if (input.generation === undefined) return snapshot('invalid', 'generation-required');
-    if (input.generation !== generation) return snapshot('stale', 'session-invalid');
-    if (input.rev === undefined) return snapshot('invalid', 'revision-required');
-    if (input.rev !== expectedRevision()) return snapshot('stale', 'stale-revision');
-    if (writing) return snapshot('rejected', 'write-in-progress');
-    if (!loaded) return snapshot('rejected', 'not-loaded');
-    if (halted) return snapshot('halted', 'reload-required');
-    if (paused) return snapshot('paused', 'save-failed');
-    const status = store.getStatus?.();
-    if (!status?.canWrite || session !== status.sessionId) {
-      return snapshot('rejected', status?.writer === 'unsupported' ? 'web-locks-unavailable' : 'writer-not-owned');
-    }
-    const storageBlock = campStorageBlock();
-    if (storageBlock) return storageBlock;
-    if (readInfo?.status === 'missing' || committed == null) {
-      return snapshot('rejected', 'missing-save');
-    }
-    if (mode === 'retry' || mode === 'resume' || mode === 'settle') {
-      return snapshot('rejected', 'pending-combat');
-    }
-    if (mode === 'future') return snapshot('future', 'future-save-protected');
-    if (mode === 'blocked') return snapshot('blocked', readInfo?.reason ?? 'blocked');
+  function routeMutationGuard(input, allowCreation = false) {
+    const blocked = campMutationGuard(input);
+    if (blocked?.reason === 'camp-mutation-forbidden') return snapshot('rejected', 'pending-combat');
+    if (blocked) return blocked;
+    if (!allowCreation && !committed) return snapshot('rejected', 'missing-save');
     return null;
+  }
+
+  function initialState() {
+    if (!createInitialCamp) return {error:'initial-camp-factory-required'};
+    try {
+      const produced = createInitialCamp();
+      if (asyncResult(produced)) return {error:'async-mutation-rejected'};
+      if (!isPlainObject(produced)) return {error:'initial-camp-invalid'};
+      const base = clone(produced);
+      if (validateCheckpoint(base).mode !== 'idle' || ordinaryCampProtection(base, base, {creating:true})) {
+        return {error:'initial-camp-invalid'};
+      }
+      return {base};
+    } catch {
+      return {error:'initial-camp-factory-threw'};
+    }
   }
 
   function eligibilityFn() {
@@ -500,32 +497,19 @@ export function createRecoveryController({
     return { persistStarted: true, reply: snapshot('ok', null) };
   }
 
-  function samePartyIds(a, b) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
-      && a.every((id, index) => id === b[index]);
-  }
-
-  function cachedDeparture() {
-    if (!pendingDeparture || !committed) return null;
-    if (pendingDeparture.rev !== expectedRevision()) return null;
-    if (pendingDeparture.count !== committed.count) return null;
-    if (!samePartyIds(pendingDeparture.partyIds, committed.party)) return null;
-    return pendingDeparture;
-  }
-
   /**
    * Controller-owned expedition departure.
    * Requires rendered generation and expected revision. Uses injected trusted
    * builders for the party snapshot and itinerary. Does not assign run.id.
    */
   async function departExpedition(options) {
-    const blocked = routeMutationGuard(options);
+    const blocked = routeMutationGuard(options, true);
     if (blocked) return blocked;
     if (callerRewardOverride(options)) return snapshot('invalid', 'caller-route-override-forbidden');
-    if (mode !== 'idle') {
+    if (committed && mode !== 'idle') {
       return snapshot('rejected', committed?.run ? 'run-already-active' : 'mode-not-idle');
     }
-    if (committed.run != null) return snapshot('rejected', 'run-already-active');
+    if (committed?.run != null) return snapshot('rejected', 'run-already-active');
     if (typeof createPartySnapshot !== 'function') {
       return snapshot('invalid', 'party-snapshot-builder-required');
     }
@@ -537,44 +521,36 @@ export function createRecoveryController({
     writing = true;
     let persistStarted = false;
     try {
-      let party;
-      let stops;
-      const cached = cachedDeparture();
-      if (cached) {
-        party = clone(cached.party);
-        stops = clone(cached.stops);
-      } else {
+      // Cache the complete proposal only while the authoritative revision is unchanged.
+      if (!pendingDeparture || pendingDeparture.rev !== expectedRevision()) {
+        const source = committed ? {base:clone(committed)} : initialState();
+        if (source.error) return snapshot('invalid', source.error);
+        const base = source.base;
+        const filtered = filterEligibleParty(base.party, eligibilityFn());
+        if (filtered.error) return snapshot('invalid', filtered.error);
+        base.party = filtered.party;
+        let party, stops;
         try {
-          const producedParty = createPartySnapshot(clone(committed));
-          if (asyncResult(producedParty)) return snapshot('invalid', 'async-builder-rejected');
-          party = clone(producedParty);
+          const snapshotData = createPartySnapshot(clone(base));
+          if (asyncResult(snapshotData)) return snapshot('invalid', 'async-builder-rejected');
+          party = clone(snapshotData);
         } catch {
           return snapshot('invalid', 'party-snapshot-builder-threw');
         }
         try {
-          const producedStops = createItinerary(committed.party.length);
-          if (asyncResult(producedStops)) return snapshot('invalid', 'async-builder-rejected');
-          stops = clone(producedStops);
+          const itinerary = createItinerary(base.party.length);
+          if (asyncResult(itinerary)) return snapshot('invalid', 'async-builder-rejected');
+          stops = clone(itinerary);
         } catch {
           return snapshot('invalid', 'itinerary-builder-threw');
         }
-        pendingDeparture = {
-          rev: expectedRevision(),
-          count: committed.count,
-          partyIds: clone(committed.party),
-          party: clone(party),
-          stops: clone(stops),
-        };
+        if (generation !== token) return snapshot('stale','session-invalid');
+        const applied = applyDepart(base, {party, stops});
+        if (applied.status !== 'committed') return snapshot(applied.status, applied.reason);
+        pendingDeparture = {rev:expectedRevision(), save:applied.save};
       }
-
-      const applied = applyDepart(clone(committed), { party, stops });
-      if (applied.status !== 'committed') {
-        pendingDeparture = cached ? pendingDeparture : null;
-        return snapshot(applied.status === 'rejected' ? 'rejected' : 'invalid', applied.reason);
-      }
-
       persistStarted = true;
-      const outcome = await persistRoute(applied.save, 'route', token);
+      const outcome = await persistRoute(pendingDeparture.save, 'route', token);
       persistStarted = outcome.persistStarted;
       if (outcome.reply.status !== 'ok') {
         // Keep the cached proposal after a failed write so a deliberate retry
@@ -700,25 +676,9 @@ export function createRecoveryController({
     try {
       let base;
       if (creating) {
-        const factory = createInitialCamp;
-        if (!factory) return snapshot('invalid', 'initial-camp-factory-required');
-        let produced;
-        try {
-          produced = factory();
-          if (asyncResult(produced)) return snapshot('invalid', 'async-mutation-rejected');
-        } catch {
-          return snapshot('invalid', 'initial-camp-factory-threw');
-        }
-        if (!isPlainObject(produced)) return snapshot('invalid', 'initial-camp-invalid');
-        try {
-          base = clone(produced);
-        } catch {
-          return snapshot('invalid', 'initial-camp-invalid');
-        }
-        const created = validateCheckpoint(base);
-        if (!created.valid || created.mode !== 'idle') {
-          return snapshot('invalid', created.reason ?? 'initial-camp-invalid');
-        }
+        const initial = initialState();
+        if (initial.error) return snapshot('invalid', initial.error);
+        base = initial.base;
       } else {
         base = clone(committed);
       }
@@ -811,6 +771,7 @@ export function createRecoveryController({
     if (blocked) return blocked;
     if (mode !== 'route') return snapshot('rejected', 'mode-not-route');
     if (!isPlainObject(options)) return snapshot('invalid', 'options-malformed');
+    if (options.rev !== undefined && options.rev !== expectedRevision()) return snapshot('stale', 'stale-revision');
     if (options.focus === undefined) return snapshot('invalid', 'focus-required');
     if (!isCount(options.branch)) return snapshot('invalid', 'branch-required');
     if (options.step !== undefined && options.step !== committed.run.step) {
@@ -841,6 +802,7 @@ export function createRecoveryController({
     if (blocked) return blocked;
     if (mode !== 'retry') return snapshot('rejected', 'mode-not-retry');
     if (!isPlainObject(options)) return snapshot('invalid', 'options-malformed');
+    if (options.rev !== undefined && options.rev !== expectedRevision()) return snapshot('stale', 'stale-revision');
     if (options.focus === undefined) return snapshot('invalid', 'focus-required');
 
     const current = committed;
@@ -951,6 +913,19 @@ export function createRecoveryController({
     if (settled.status === 'stale') return snapshot('stale', settled.reason ?? 'settlement-stale');
     if (settled.status !== 'committed') return snapshot('invalid', settled.reason ?? 'settlement-invalid');
 
+    // Match camp.finish in the same write as the terminal receipt and payout.
+    if (settled.save.run === null) {
+      const token = generation;
+      writing = true;
+      try {
+        const filtered = filterEligibleParty(settled.save.party, eligibilityFn());
+        if (token !== generation) return snapshot('stale','session-invalid');
+        if (filtered.error) return snapshot('invalid',filtered.error);
+        settled.save.party = filtered.party;
+      } finally {
+        if (token === generation) writing = false;
+      }
+    }
     const after = validateCheckpoint(settled.save);
     if (after.mode !== 'idle' && after.mode !== 'route') {
       return snapshot('invalid', after.reason ?? 'settlement-output-invalid');
