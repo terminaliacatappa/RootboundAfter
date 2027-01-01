@@ -1,0 +1,15 @@
+#resident-talk{position:fixed;inset:auto 0 max(18px,env(safe-area-inset-bottom));margin:0 auto;width:min(92vw,420px);box-sizing:border-box;max-height:88dvh;overflow:auto;touch-action:pan-y;background:linear-gradient(150deg,#1c4438,#102d2a 68%);color:#fff0c5;border:2px solid #edcc8c;padding:16px;box-shadow:0 0 0 4px #102521,0 6px 0 4px #071513,inset 0 0 0 4px #396457}
+#resident-talk::backdrop{background:linear-gradient(#081f1c15,#071815a8)}
+#resident-talk header,#resident-talk footer{display:flex;align-items:center;gap:9px}
+#resident-talk header div{flex:1;min-width:0;overflow-wrap:anywhere}
+#resident-talk canvas{width:76px;height:64px;image-rendering:pixelated;background:#315744;border:2px solid #8eac7c}
+#resident-talk strong{font-size:22px;color:#ffdb88}
+#resident-talk small{display:block;margin-top:6px;color:#b9e4b9;font-size:14px}
+#resident-talk p{font-size:17px;line-height:1.45;margin:14px 2px 0;min-height:4.35em}
+#resident-talk button{background:#295448;color:#ffedbb;border:2px solid #9dac78;min-height:46px;min-width:44px;padding:5px;font-size:15px;box-shadow:0 3px #071f1d;touch-action:manipulation}
+#resident-talk button:active{transform:translateY(2px)}
+#resident-talk header button{font-size:24px}
+#resident-talk [data-talk=more]{display:block;margin:0 0 8px auto;border:0;box-shadow:none;background:transparent;color:#ffdb88}
+#resident-talk footer button{flex:1}
+#resident-talk [data-talk=unit]{flex:2;background:#f3bf63;border-color:#ffdf92;color:#342715}
+#resident-talk [hidden]{display:none}

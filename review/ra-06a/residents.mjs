@@ -47,7 +47,7 @@ export function createResidents(move){
     return actors;
   }
 
-  function step(dt,player,now){
+  function step(dt,player,now,approach=null){
     for(const a of actors){
       a.phase+=dt;
       a.label=Math.max(0,a.label-dt);
@@ -59,6 +59,7 @@ export function createResidents(move){
         a.dir=player.x<a.x?-1:1;
         continue;
       }
+      if(a===approach||a.chatting)continue;
       if(a.mode==='walk'){
         const dx=a.tx-a.x,dy=a.ty-a.y,len=Math.hypot(dx,dy);
         const speed=(a.unit.species==='otter'?33:26)+a.n%11;
@@ -129,7 +130,7 @@ function supplies(c,kind,x,y){
 export function drawResident(c,a,x,y){
   if(x< -42||x>c.canvas.width+42||y< -12||y>c.canvas.height+56)return;
   const {unit,dir,phase:t,mode}=a;
-  const walking=mode==='walk'&&!a.greet,working=mode==='work';
+  const walking=mode==='walk'&&!a.greet&&!a.chatting,working=mode==='work';
   const bird=unit.species==='pigeon'||unit.species==='bird';
   const beat=t%(a.work==='wood'?1.6:1.2);
   const strike=working&&beat<.65;
@@ -144,7 +145,7 @@ export function drawResident(c,a,x,y){
     for(let i=0;i<3;i++)c.fillRect(x+dir*(16+Math.round(p*i*5)),y-8-Math.round(Math.sin(p*Math.PI)*(6+i*3)),2,2);
   }
   const caption=a.work?unit.name+' · '+a.work+' '+(a.seconds?a.seconds+'s':'✓'):unit.name;
-  const label=a.label>0?caption:mode==='ready'?'✓':a.greet?'♥':mode==='rest'?'z Z':'';
+  const label=a.label>0?caption:a.say?a.say:mode==='ready'?'✓':a.greet?'♥':mode==='rest'?'z Z':'';
   if(label){
     c.save();c.font='bold 10px sans-serif';c.textAlign='center';
     const w=Math.min(c.canvas.width-4,Math.ceil(c.measureText(label).width)+10);

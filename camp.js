@@ -252,10 +252,14 @@ window.createCamp=function(options={}){
  function close(){
    root.hidden=true;clearInterval(timer);message='';refresh()
  }
- function open(key='camp'){
+ function open(key='camp',residentId){
    if(busy||dead)return;
    if(bound)adoptSnapshot();
    section=homes[key]||labels[key]?key:'camp';message='';
+   if((section==='unit'||section==='craft')&&residentId!==undefined){
+     if(Object.hasOwn(s.units,residentId)){selected=residentId;source='roster'}
+     else section='roster'
+   }
    if(section==='expedition'&&s.report)section='report';
    if(!bound&&section==='expedition'&&s.run?.pending){s.run.pending=false;message='Interrupted battle. Try this encounter again.'}
    else if(bound&&section==='expedition'&&s.run?.pending){

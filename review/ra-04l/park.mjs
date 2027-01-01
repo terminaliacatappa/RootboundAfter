@@ -1,3 +1,5 @@
+import {closest,smallTalk} from '../ra-06c/dialogue.mjs';
+import {makeTalk} from '../ra-06c/talk.mjs';
 import {settlementDetails} from '../ra-06b/settlement.mjs';
 import {createResidents,drawResident} from '../ra-06a/residents.mjs';
 // Match the original game/play/game.js walk, sprint and launch transitions.
@@ -66,7 +68,15 @@ export function createMotion(cat) {
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
 export function createPark(root,camp,buffer,sync,getSave=()=>null) {
   const village=createResidents(Park.move);
-  let camera;
+  let camera,approach=null;
+  const chatter=smallTalk();
+  const talk=makeTalk((section,id)=>{reset();camp.open(section,id);sync()});
+  function speak(a){
+    if(!running||!a||talk.open)return;
+    reset();
+    a.dir=x<a.x?-1:1;
+    talk.show(a,getSave());
+  }
   const field = root.querySelector('canvas'), ctx = field.getContext('2d');
   const sprite = document.createElement('canvas');
   sprite.width = sprite.height = 120;
@@ -78,7 +88,7 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
   let animation, running=false, details, homes, player, residents, last=0, pointer=null, dx=0, dy=0, path=[];
   const keys=new Set();
   function reset(){
-    pointer=null; dx=dy=0; keys.clear(); path=[]; stick.hidden=true;
+    approach=null;pointer=null; dx=dy=0; keys.clear(); path=[]; stick.hidden=true;
   }
   function nearby(){return Park.stations.find(s=>Math.hypot(s.x-x,s.y-y)<=46)}
   function visit(){
@@ -86,7 +96,11 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
     if(!running || !station)return;
     reset(); camp.open(station.id); sync();
   }
-  action.onclick=visit;
+  function interact(){
+    const a=closest(residents,x,y);
+    if(a)speak(a);else visit();
+  }
+  action.onclick=interact;
   const signs=Park.stations.map(s=>{
     const sign=document.createElement('button'), label=document.createElement('span');
     label.textContent=s.label;
@@ -121,18 +135,25 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
       const px=(e.clientX-r.left)*field.width/r.width+camera.left;
       const py=(e.clientY-r.top)*field.height/r.height+camera.top;
       const hit=residents.filter(a=>Math.hypot(a.x-px,a.y-16-py)<23).sort((a,b)=>b.y-a.y)[0];
-      if(hit)hit.label=2;
+      if(hit){
+        reset();
+        if(Math.hypot(x-hit.x,y-hit.y)<49)return speak(hit);
+        hit.label=2;
+        approach=hit;
+        path=[{x:hit.x,y:hit.y}];
+        return;
+      }
     }
     reset();
   };
   field.onpointercancel=field.onlostpointercapture=e=>{if(pointer?.pointerId===e.pointerId)reset()};
   window.addEventListener('blur',reset);
   window.addEventListener('keydown',e=>{
-    if(!running)return;
+    if(!running||talk.open)return;
     if(e.code.startsWith('Shift'))keys.add(e.code);
-    if(e.code==='KeyE' || (e.code==='Enter' && e.target===document.body))return visit();
+    if(e.code==='KeyE' || (e.code==='Enter' && e.target===document.body)){if(!e.repeat)interact();return}
     if(/^(Arrow(Left|Right|Up|Down)|Key[WASD])$/.test(e.code)){
-      e.preventDefault();path=[];keys.add(e.code);
+      e.preventDefault();approach=null;path=[];keys.add(e.code);
     }
   });
   window.addEventListener('keyup',e=>keys.delete(e.code));
@@ -140,6 +161,8 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
   function frame(now){
     if(!running)return;
     animation=requestAnimationFrame(frame);
+    if(talk.open){last=now;return}
+    if(approach&&Math.hypot(x-approach.x,y-approach.y)<43)return speak(approach);
     if(now-last<32)return;
     const dt=Math.min(.08,(now-last)/1000); last=now;
     const touch=pointer!==null;
@@ -156,7 +179,7 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
       const prevX=x, prevY=y;
       const distance=step/mag;
       ({x,y}=Park.move(x,y,u*distance,v*distance));
-      if(path.length && Math.hypot(x-prevX,y-prevY)<.01)path=[];
+      if(path.length && Math.hypot(x-prevX,y-prevY)<.01){path=[];approach=null}
       const target=-Math.atan2(u,v)*180/Math.PI;
       yaw+=clamp(((target-yaw)%360+540)%360-180,-dt*950,dt*950);
       yaw%=360;
@@ -173,7 +196,8 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
     const top=clamp(Math.round(cameraY-h*.48),0,500-Math.ceil(h*.72));
     const visible=Math.min(h,500-top);
     camera={left,top};
-    village.step(dt,{x,y},Date.now());
+    chatter(residents,dt);
+    village.step(dt,{x,y},Date.now(),approach);
     cat.draw({...pose,yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:1.34,headLift:16});
     Park.draw(ctx,left,top,w,visible,now/1000,[...residents,{x,y,draw(c,a,b){
       c.drawImage(sprite,a-49,b-61,98,98);
@@ -192,14 +216,16 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
       sign.style.left=clamp(a*scale,64,root.clientWidth-64)+'px';
       sign.style.top=b*scale+'px';
     });
-    action.hidden=!station||!!path.length;
-    if(station && action.textContent!==station.label)action.textContent=station.label;
-    hint.hidden=!!station||moving||!!pointer;
+    const friend=closest(residents,x,y);
+    const prompt=friend?'Talk to '+friend.unit.name:station?.label;
+    action.hidden=!prompt||!!path.length;
+    if(prompt&&action.textContent!==prompt)action.textContent=prompt;
+    hint.hidden=!!prompt||moving||!!pointer;
   }
   return {show(visible){
     if(running===visible)return;
     running=visible;reset();cancelAnimationFrame(animation);
-    if(!visible)return;
+    if(!visible){talk.close();return}
     homes=camp.getHomes();player=camp.getHero();
     cat.update({...catDefault,...player.design});
     const save=getSave();
