@@ -11,8 +11,9 @@ let profile;
 try{profile=JSON.parse(localStorage.getItem('rootboundAfter.profile.v1'))}catch{}
 const design={...catDefault,...profile?.d};
 $('name').textContent=profile?.name||'Freddie';
+const pace=1.15;
 const fresh=()=>createArena({
-  seed:'Serapong',startingFocus:1,tuning:{arenaWidth:300,arenaHeight:260},
+  seed:'Serapong',startingFocus:1,tuning:{arenaWidth:300,arenaHeight:260,walkSpeed:84*pace,runSpeed:156*pace},
   party:[{id:'hero',species:'cat',maxHp:36,attack:10,defense:2,speed:14,x:150,y:212}],
   enemies:[{kind:'mimosa',x:150,y:58}]
 });
@@ -92,6 +93,8 @@ function update(){
   yaw+=Math.max(-16,Math.min(16,((target-yaw)%360+540)%360-180));
   yaw%=360;
   const {pose}=motion(1/60,Math.hypot(u,v),stick!==null);
+  pose.time*=pace;
+  pose.runTime*=pace;
   if(state.outcome)panel(state.outcome==='victory'?'Victory':'Defeat','Practice bout · No rewards','Rematch');
   return pose;
 }
