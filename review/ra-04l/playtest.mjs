@@ -23,6 +23,7 @@ function entryLabel(backend) {
 }
 
 export function createPlaytestSession({
+  arena,createPresenter,
   backend,
   locks,
   instanceId = 'ra04l-playtest',
@@ -51,6 +52,7 @@ export function createPlaytestSession({
   const storage = createPlaytestStorage(backend);
   const isolatedLocks = locks == null ? locks : createPlaytestLocks(locks);
   const session = createIntegratedSession({
+    arena,createPresenter,
     storage,
     locks: isolatedLocks,
     instanceId,
@@ -106,8 +108,10 @@ export async function bootPlaytest({
     return null;
   }
 
-  const backend = browserStorageBackend(win);
-  const locks = browserLocksBackend(win);
+  const raw=browserStorageBackend(win), writer=browserLocksBackend(win);
+  const {backend,locks,arena,createPresenter}=new URLSearchParams(win.location?.search).get('arena')==='1'
+    ? (await import('../ra-05i/presenter.mjs')).actionSlice(raw,writer)
+    : {backend:raw,locks:writer};
   let session = null;
   let entered = false;
   let model, park;
@@ -131,6 +135,7 @@ export async function bootPlaytest({
     let background = null;
     try { background = win.estate?.().toDataURL?.() ?? null; } catch {}
     session = createPlaytestSession({
+      arena,createPresenter,
       backend,
       locks,
       instanceId: `ra04l-${Date.now().toString(36)}`,

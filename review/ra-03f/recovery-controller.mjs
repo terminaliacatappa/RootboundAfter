@@ -234,6 +234,7 @@ function ordinaryCampProtection(base, proposed, { creating }) {
  *   Optional override of the camp.js cats-and-visitor eligibility rule.
  */
 export function createRecoveryController({
+  arena,
   store,
   createRunId,
   createInitialCamp,
@@ -241,6 +242,7 @@ export function createRecoveryController({
   createItinerary,
   isEligiblePartyMember,
 } = {}) {
+  const checkSave=arena?.validate??validateCheckpoint;
   if (!store || typeof store.read !== 'function' || typeof store.commit !== 'function') {
     throw new TypeError('store is required');
   }
@@ -328,7 +330,7 @@ export function createRecoveryController({
     }
 
     const save = result.save;
-    const checked = validateCheckpoint(save);
+    const checked = checkSave(save);
     committed = clone(save);
     if (checked.mode === 'future') {
       mode = 'future';
@@ -383,7 +385,7 @@ export function createRecoveryController({
       };
       paused = false;
       halted = false;
-      const checked = validateCheckpoint(committed);
+      const checked = checkSave(committed);
       mode = checked.mode === 'future' ? 'future' : checked.mode;
       return { ok: true, result };
     }
@@ -464,7 +466,7 @@ export function createRecoveryController({
       if (asyncResult(produced)) return {error:'async-mutation-rejected'};
       if (!isPlainObject(produced)) return {error:'initial-camp-invalid'};
       const base = clone(produced);
-      if (validateCheckpoint(base).mode !== 'idle' || ordinaryCampProtection(base, base, {creating:true})) {
+      if (checkSave(base).mode !== 'idle' || ordinaryCampProtection(base, base, {creating:true})) {
         return {error:'initial-camp-invalid'};
       }
       return {base};
@@ -483,7 +485,7 @@ export function createRecoveryController({
   }
 
   async function persistRoute(proposed, expectedMode, token) {
-    const checked = validateCheckpoint(proposed);
+    const checked = checkSave(proposed);
     if (!checked.valid || checked.mode !== expectedMode) {
       return { persistStarted: false, reply: snapshot('invalid', checked.reason ?? 'proposed-invalid') };
     }
@@ -708,7 +710,7 @@ export function createRecoveryController({
         return snapshot('invalid', 'proposed-invalid');
       }
 
-      const checked = validateCheckpoint(proposed);
+      const checked = checkSave(proposed);
       if (!checked.valid || (checked.mode !== 'idle' && checked.mode !== 'route')) {
         return snapshot('invalid', checked.reason ?? 'proposed-invalid');
       }
@@ -786,7 +788,9 @@ export function createRecoveryController({
     const created = createBattleCheckpoint(proposed.run, { focus: options.focus });
     if (created.status !== 'created') return snapshot('invalid', created.reason ?? 'checkpoint-create-failed');
     proposed.run = created.run;
-    const checked = validateCheckpoint(proposed);
+    try { arena?.begin(proposed.run); }
+    catch { return snapshot('invalid','arena-start-invalid'); }
+    const checked = checkSave(proposed);
     if (!checked.valid || checked.mode !== 'resume') {
       return snapshot('invalid', checked.reason ?? 'proposed-invalid');
     }
@@ -833,6 +837,8 @@ export function createRecoveryController({
     const created = createBattleCheckpoint(proposed.run, { focus: options.focus });
     if (created.status !== 'created') return snapshot('invalid', created.reason ?? 'checkpoint-create-failed');
     proposed.run = created.run;
+    try { arena?.begin(proposed.run); }
+    catch { return snapshot('invalid','arena-start-invalid'); }
 
     if (!isLegacyRun(run)) {
       if (proposed.run.battleStart.attempt !== run.battleStart.attempt + 1) {
@@ -844,7 +850,7 @@ export function createRecoveryController({
       }
     }
 
-    const checked = validateCheckpoint(proposed);
+    const checked = checkSave(proposed);
     if (!checked.valid || checked.mode !== 'resume') {
       return snapshot('invalid', checked.reason ?? 'proposed-invalid');
     }
@@ -856,6 +862,7 @@ export function createRecoveryController({
   }
 
   async function confirmAction(intent) {
+    if(arena)return snapshot('rejected','turn-combat-disabled');
     const blocked = mutationGuard(intent);
     if (blocked) return blocked;
     if (mode !== 'resume') return snapshot('rejected', 'mode-not-resume');
@@ -871,7 +878,7 @@ export function createRecoveryController({
     if (resolved.status === 'stale') return snapshot('stale', resolved.reason ?? 'intent-stale');
     if (resolved.status !== 'resolved') return snapshot('invalid', resolved.reason ?? 'action-invalid');
 
-    const checked = validateCheckpoint(resolved.save);
+    const checked = checkSave(resolved.save);
     if (!checked.valid || (checked.mode !== 'resume' && checked.mode !== 'settle')) {
       return snapshot('invalid', checked.reason ?? 'proposed-invalid');
     }
@@ -883,12 +890,30 @@ export function createRecoveryController({
   }
 
   function prepareEnemyIntent() {
+    if(arena)return snapshot('rejected','turn-combat-disabled');
     const blocked = mutationGuard();
     if (blocked) return blocked;
     if (mode !== 'resume') return snapshot('rejected', 'mode-not-resume');
     const chosen = chooseEnemyIntent(clone(committed));
     if (chosen.status !== 'ready') return snapshot('invalid', chosen.reason ?? 'enemy-intent-unavailable');
     return snapshot('ok', null, { intent: {...chosen.intent, generation} });
+  }
+
+  async function commitArena(input) {
+    const blocked=mutationGuard(input);
+    if(blocked)return blocked;
+    if(!arena||mode!=='resume')return snapshot('rejected','arena-inactive');
+    const cp=committed.run.checkpoint;
+    if(input?.generation!==generation||input.rev!==expectedRevision()||input.checkpointId!==cp.id||input.seq!==cp.seq)
+      return snapshot('stale','arena-stale');
+    const proposed=clone(committed);
+    try { arena.batch(proposed.run,input.inputs); }
+    catch { return snapshot('invalid','arena-input-invalid'); }
+    if(!checkSave(proposed).valid)return snapshot('invalid','arena-invalid');
+    const outcome=await persist(proposed);
+    if(!outcome.ok)return persistFailure(outcome);
+    lastEvents=[];
+    return snapshot('ok',null);
   }
 
   async function acknowledgeResult(request) {
@@ -903,7 +928,7 @@ export function createRecoveryController({
       if (request[key] !== expected[key]) return snapshot('stale', 'result-identity-mismatch');
     }
 
-    const checked = validateCheckpoint(committed);
+    const checked = checkSave(committed);
     if (!checked.valid || checked.mode !== 'settle') {
       return snapshot('invalid', checked.reason ?? 'pending-result-invalid');
     }
@@ -913,6 +938,10 @@ export function createRecoveryController({
     if (settled.status === 'stale') return snapshot('stale', settled.reason ?? 'settlement-stale');
     if (settled.status !== 'committed') return snapshot('invalid', settled.reason ?? 'settlement-invalid');
 
+    if(arena && settled.save.run){
+      settled.save.run.arenaTactics=Object.fromEntries(Object.entries(committed.run.checkpoint.arena.partyAi)
+        .map(([id,brain])=>[id,brain.preset]));
+    }
     // Match camp.finish in the same write as the terminal receipt and payout.
     if (settled.save.run === null) {
       const token = generation;
@@ -926,7 +955,7 @@ export function createRecoveryController({
         if (token === generation) writing = false;
       }
     }
-    const after = validateCheckpoint(settled.save);
+    const after = checkSave(settled.save);
     if (after.mode !== 'idle' && after.mode !== 'route') {
       return snapshot('invalid', after.reason ?? 'settlement-output-invalid');
     }
@@ -985,6 +1014,7 @@ export function createRecoveryController({
     retryBattle,
     confirmAction,
     prepareEnemyIntent,
+    ...(arena?{commitArena}:{}),
     acknowledgeResult,
     commitCampChange,
     departExpedition,

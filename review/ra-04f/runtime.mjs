@@ -59,6 +59,7 @@ function actorSide(save) {
  * @param {() => Promise<string>|string} [options.chooseBird]
  */
 export function createCampRuntime({
+  arena,
   storage,
   locks,
   instanceId,
@@ -78,10 +79,11 @@ export function createCampRuntime({
     throw new TypeError('chooseBird must be a function');
   }
 
-  const store = createSaveStore({ storage, locks, instanceId });
+  const store = createSaveStore({ storage, locks, instanceId, arena });
   const builders = createCampBuilders({ random, now, hero: bindHero(hero) });
   const commands = createCampCommands({ now: builders.now });
   const controller = createRecoveryController({
+    arena,
     store,
     createRunId: typeof createRunId === 'function' ? createRunId : defaultRunIdFactory(instanceId),
     createInitialCamp: builders.createInitialCamp,
@@ -561,6 +563,10 @@ export function createCampRuntime({
     confirmPlayerAction,
     prepareEnemyIntent,
     confirmEnemyAction,
+    ...(arena?{async commitArena(input={}){
+      const missing=requireTokens(input,{combat:true});
+      return missing??runMutation(()=>controller.commitArena(input));
+    }}:{}),
     acknowledgeResult,
     retrySave,
     suspend,

@@ -10,16 +10,23 @@ const art=estate();
 g.imageSmoothingEnabled=false;
 let profile;
 try{profile=JSON.parse(localStorage.getItem('rootboundAfter.profile.v1'))}catch{}
-const team=makeTeam(profile),tactics={};
+const host=window.frameElement?.expedition;
+const action=host?await import('../ra-05h/expedition.mjs'):null;
+const team=host?structuredClone(host.team):makeTeam(profile),tactics={};
+let pending=[],changes=[];
+function flush(){
+  if(host&&pending.length)host.commit(pending.splice(0));
+}
 let bout=3,actors,updateCards,switchToId=null;
 const fresh=()=>practice(team,bout,tactics);
-let state=fresh(),live=false,last=0,fraction=0;
+let state=host?structuredClone(host.state):fresh(),live=false,last=0,fraction=0;
 function select(id){
   if(live && id!==state.playerId)switchToId=id;
 }
 $('settings').onclick=()=>{
   pause();
   edit(state,(id,preset)=>{
+    if(host)changes.push({id,preset});
     tactics[id]=preset;
     state=setCompanionTactic(state,id,preset);
   });
@@ -38,7 +45,7 @@ function panel(title,tip,button){
   $('start').textContent=button;$('panel').hidden=false;
 }
 function choose(delta){
-  if(live||!actors)return;
+  if(host||live||!actors)return;
   bout=(bout+delta+bouts.length)%bouts.length;
   updateCards=cards(roster(team,bout),select);
   state=fresh();actors.reset();fx=[];fraction=0;
@@ -47,7 +54,7 @@ function choose(delta){
 }
 $('prev').onclick=()=>choose(-1);
 $('next').onclick=()=>choose(1);
-function pause(){if(live)panel('Paused','The clearing can wait.','Resume')}
+function pause(){if(live){flush();panel('Paused','The clearing can wait.','Resume')}}
 $('pause').onclick=pause;
 window.addEventListener('blur',pause);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
@@ -115,7 +122,13 @@ function update(){
   if(queued&&!available(state,{...actor,attackTicks:0,recoveryTicks:0}))queued=null;
   const cast=!!queued&&available(state,actor);
   if(cast)queued=null;
-  const r=stepWithSkills(state,{skillPressed:cast,switchToId,moveX:u,moveY:v,attackPressed:!queued&&pressed,attackHeld:!queued&&(attack||keys.has('Space')),guardPressed:defend},advanceSkills);
+  const input={skillPressed:cast,switchToId,moveX:u,moveY:v,attackPressed:!queued&&pressed,attackHeld:!queued&&(attack||keys.has('Space')),guardPressed:defend};
+  if(changes.length)input.setTactic=changes.shift();
+  const r=host?action.simulate(state,input):stepWithSkills(state,input,advanceSkills);
+  if(host){
+    pending.push(input);
+    if(pending.length>=action.BATCH||r.state.outcome)flush();
+  }
   switchToId=null;state=r.state;pressed=defend=false;
 
   for(const e of r.events){
@@ -130,6 +143,7 @@ function update(){
   }
   fx=fx.filter(e=>state.tick-e.tick<(e.type==='attack-start'?12:28));
   actors.advance(state,fx,r.events.find(e=>e.type==='control-changed'&&e.reason==='manual')?.newActorId??inputId,Math.hypot(u,v),stick!==null);
+  if(host&&state.outcome){live=false;clear();return}
   if(state.outcome)panel(state.outcome==='victory'?'Victory':'Defeat','Practice bout · No rewards','Rematch');
 
 }
@@ -151,7 +165,7 @@ function paint(){
     const recoil=strike?Math.sin((state.tick-strike.tick)*Math.PI/12)*6:0;
     g.save();
     if(fx.some(e=>e.type==='damage'&&e.targetId===m.id&&state.tick-e.tick<6))g.filter='brightness(2)';
-    drawUnrooted(g,m.kind,m.x+recoil*m.facingX,m.y+7+recoil*m.facingY,62,state.tick/60,m.x>a.x?-1:1);
+    drawUnrooted(g,m.id==='banyan-0'?'banyan':m.kind,m.x+recoil*m.facingX,m.y+7+recoil*m.facingY,m.id==='banyan-0'?86:62,state.tick/60,m.x>a.x?-1:1);
     g.restore();
     if(group.length>1){
       g.fillStyle='#1b2421';g.fillRect(m.x-19,m.y-59,38,6);
@@ -195,7 +209,7 @@ function paint(){
   }
   g.restore();
   updateCards?.(state);
-  const threats=living.filter(m=>m.telegraph).map(m=>m.move);
+  const threats=living.filter(m=>m.telegraph).map(m=>host?action.moveName(m):m.move);
   const name=skillName(a);
   const ready=available(state,{...a,attackTicks:0,recoveryTicks:0});
   const hint=a.focus<COST?'Attack or Guard for Focus':ready?name+' ready':
@@ -224,12 +238,17 @@ paint();
 async function boot(){
   const res=await fetch('../../freddie.glb');
   if(!res.ok)throw Error('model');
-  actors=makeActors([...team,...roster(team,3).slice(1)],await res.arrayBuffer());
-  choose(0);
-  $('start').disabled=false;$('start').textContent='Fight';
+  actors=makeActors(host?team:[...team,...roster(team,3).slice(1)],await res.arrayBuffer());
+  if(host){
+    $('prev').hidden=$('next').hidden=true;
+    updateCards=cards(team,select);
+    panel(host.name,'Attack or Guard to build Focus. Skills cost 2.',state.tick?'Resume':'Fight');
+    paint();
+  }else choose(0);
+  $('start').disabled=false;$('start').textContent=host&&state.tick?'Resume':'Fight';
   $('start').onclick=()=>{
     if(state.outcome){state=fresh();actors.reset();fx=[];fraction=0}
     clear();$('panel').hidden=true;live=true;last=performance.now();raf=requestAnimationFrame(frame);
   };
 }
-boot().catch(()=>{ $('start').disabled=false;$('start').textContent='Reload';$('start').onclick=()=>location.reload() });
+boot().catch(()=>{ if(host)return host.fail();$('start').disabled=false;$('start').textContent='Reload';$('start').onclick=()=>location.reload() });

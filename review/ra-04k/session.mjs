@@ -38,6 +38,7 @@ function observeLifecycle(target, runtime, after) {
 }
 
 export function createIntegratedSession({
+  arena, createPresenter=createExpeditionCombatPresenter,
   storage,
   locks,
   instanceId = 'ra04k',
@@ -69,6 +70,7 @@ export function createIntegratedSession({
   }
 
   const runtime = createCampRuntime({
+    arena,
     storage,
     locks,
     instanceId,
@@ -110,7 +112,7 @@ export function createIntegratedSession({
     });
   }
 
-  presenter = createExpeditionCombatPresenter({
+  presenter = createPresenter({
     runtime,
     root: battleRoot,
     view: battleView,

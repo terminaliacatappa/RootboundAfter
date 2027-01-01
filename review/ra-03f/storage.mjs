@@ -132,7 +132,8 @@ function readResult(fields) {
  * @param {{ request(name: string, options: object, callback: Function): Promise<any>, query?: Function }|null} [options.locks]
  * @param {string} options.instanceId
  */
-export function createSaveStore({ storage, locks, instanceId } = {}) {
+export function createSaveStore({ storage, locks, instanceId, arena } = {}) {
+  const checkSave=arena?.validate??validateCheckpoint;
   if (!isNonBlankString(instanceId)) {
     throw new TypeError('instanceId is required');
   }
@@ -291,7 +292,7 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
     if (Object.prototype.hasOwnProperty.call(proposedSave, 'rev') && proposedSave.rev !== undefined && !isCount(proposedSave.rev)) {
       return 'rev-invalid';
     }
-    const checked = validateCheckpoint(proposedSave);
+    const checked = checkSave(proposedSave);
     if (!checked.valid) return 'invalid-proposed-checkpoint';
     return null;
   }
@@ -335,7 +336,7 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
         return commitFailure('rejected', current.reason ?? current.status, { save: current.save, rev: current.rev });
       }
 
-      if (current.save && validateCheckpoint(current.save).mode === 'blocked') {
+      if (current.save && checkSave(current.save).mode === 'blocked') {
         return commitFailure('rejected','blocked-save-protected');
       }
       const want = expectedFrom(expected);
