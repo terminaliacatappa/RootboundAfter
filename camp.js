@@ -63,8 +63,34 @@ function load(){
  }catch{}
  return initial()
 }
-window.createCamp=function({root,hero,battle,refresh=()=>{}}){
- const s=load();
+function cloneSave(value){
+ try{return value==null?value:JSON.parse(JSON.stringify(value))}catch{return null}
+}
+function isCampSave(value){
+ return !!(value&&value.units&&value.units.hero&&Array.isArray(value.party)&&value.wallet&&value.homes)
+}
+function blockedDisplay(){
+ return {wallet:{wood:0,fibre:0,seed:0,shell:0},homes:{cat:0,pigeon:0,otter:0},units:{hero:blank()},party:['hero'],run:null,count:0,wins:0,report:null}
+}
+function resolveRuntime(runtime,adapter){
+ const bound=adapter||runtime||null;
+ if(!bound)return null;
+ if(typeof bound.getCommittedSnapshot!=='function'||typeof bound.buildHousing!=='function')
+   throw Error('Camp runtime adapter is incomplete');
+ return bound
+}
+window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={}){
+ const bound=resolveRuntime(runtime,adapter);
+ let s,saveReadable=true,snapshotView=null,presentation=null,renderedGeneration,renderedRev;
+ if(bound){
+   snapshotView=bound.getCommittedSnapshot();
+   presentation=snapshotView.presentation||(typeof bound.getPresentation==='function'?bound.getPresentation():null);
+   renderedGeneration=snapshotView.generation;
+   renderedRev=snapshotView.rev;
+   if(isCampSave(snapshotView.save))s=cloneSave(snapshotView.save);
+   else if(snapshotView.status==='missing'||presentation?.screen==='first-camp')s=typeof bound.createInitialCamp==='function'?cloneSave(bound.createInitialCamp()):initial();
+   else{s=blockedDisplay();saveReadable=false}
+ }else s=load();
  let section='camp',selected='hero',source='roster',message='',saving=true,dead=false,busy=false,timer;
  root.classList.add('cp-overlay');root.hidden=true;
  const unlocked=id=>!!s.units[id];
@@ -74,7 +100,7 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
  // Residents keep their jobs and belongings. An expedition already underway
  // keeps its own party snapshot through the return to camp.
  const eligible=id=>species(id)==='cat'||id==='visitor';
- if(!s.run)s.party=s.party.filter(eligible);
+ if(!bound&&s.run==null)s.party=s.party.filter(eligible);
  const members=key=>Object.keys(guests).filter(id=>species(id)===key);
  const filled=key=>members(key).filter(unlocked).length;
  const capacity=key=>s.homes[key]*homes[key].beds;
@@ -93,17 +119,62 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
    return u
  }
  function save(){
+   if(bound)return;
    try{localStorage.setItem(KEY,JSON.stringify(s));saving=true}catch{saving=false}
    refresh()
+ }
+ function adoptSnapshot(){
+   if(!bound)return snapshotView;
+   snapshotView=bound.getCommittedSnapshot();
+   presentation=snapshotView.presentation||(typeof bound.getPresentation==='function'?bound.getPresentation():presentation);
+   if(isCampSave(snapshotView.save)){s=cloneSave(snapshotView.save);saveReadable=true}
+   else if(snapshotView.status==='missing'||presentation?.screen==='first-camp'){
+     s=typeof bound.createInitialCamp==='function'?cloneSave(bound.createInitialCamp()):initial();
+     saveReadable=true
+   }else{s=blockedDisplay();saveReadable=false}
+   saving=saveReadable&&!presentation?.reloadRequired&&!presentation?.pause;
+   return snapshotView
+ }
+ function captureRenderTokens(){
+   if(!bound)return;
+   const snap=bound.getCommittedSnapshot();
+   renderedGeneration=snap.generation;
+   renderedRev=snap.rev==null?0:snap.rev;
+   presentation=snap.presentation||presentation
+ }
+ function controlTokens(target){
+   const gen=target?.dataset?.gen??target?.getAttribute?.('data-gen');
+   const rev=target?.dataset?.rev??target?.getAttribute?.('data-rev');
+   if(gen===undefined||gen===null||gen===''||rev===undefined||rev===null||rev==='')return null;
+   const generation=Number(gen),revision=Number(rev);
+   if(!Number.isFinite(generation)||!Number.isFinite(revision))return null;
+   return {generation,rev:revision}
+ }
+ function canMutate(){
+   if(!bound)return true;
+   if(!saveReadable)return false;
+   if(presentation?.reloadRequired||presentation?.pause||presentation?.readOnly)return false;
+   return presentation?.writable!==false
+ }
+ function actionName(act){return String(act||'').split(':')[0]}
+ function expeditionWrite(act){
+   const name=actionName(act);
+   return name==='depart'||name==='route'||name==='retreat'||name==='again'
+ }
+ function economyWrite(act){
+   const name=actionName(act);
+   return name==='build'||name==='invite'||name==='party'||name==='train'||name==='job'||name==='collect'||name==='collectall'||name==='item'
  }
  function close(){
    root.hidden=true;clearInterval(timer);message='';refresh()
  }
  function open(key='camp'){
    if(busy||dead)return;
+   if(bound)adoptSnapshot();
    section=homes[key]||labels[key]?key:'camp';message='';
    if(section==='expedition'&&s.report)section='report';
-   if(section==='expedition'&&s.run?.pending){s.run.pending=false;message='Interrupted battle. Try this encounter again.'}
+   if(!bound&&section==='expedition'&&s.run?.pending){s.run.pending=false;message='Interrupted battle. Try this encounter again.'}
+   else if(bound&&section==='expedition'&&s.run?.pending)message='Interrupted battle. Try this encounter again.';
    root.hidden=false;display();
    clearInterval(timer);
    timer=setInterval(()=>{
@@ -117,7 +188,11 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
    },1000)
  }
  function wait(job){return Math.max(0,Math.ceil((job.ends-Date.now())/1000))+'s'}
- function btn(act,text,disabled=false,style=''){return '<button type="button" class="cp-btn '+style+'" data-cp="'+act+'"'+(disabled?' disabled':'')+'>'+text+'</button>'}
+ function btn(act,text,disabled=false,style=''){
+   const locked=disabled||(bound&&act&&((economyWrite(act)&&!canMutate())||expeditionWrite(act)));
+   const stamp=bound&&act?(' data-gen="'+esc(renderedGeneration)+'" data-rev="'+esc(renderedRev)+'"'):'';
+   return '<button type="button" class="cp-btn '+style+'" data-cp="'+act+'"'+stamp+(locked?' disabled':'')+'>'+text+'</button>'
+ }
  function cost(price,check=true){return '<span class="cp-price">'+Object.entries(price).filter(([,n])=>n>0).map(([k,n])=>'<span title="'+materials[k]+'" aria-label="'+n+' '+materials[k]+'" class="'+(check&&s.wallet[k]<n?'cp-low':'')+'">'+icons[k]+n+'</span>').join('')+'</span>'}
  function portrait(id){return '<canvas class="cp-portrait" width="76" height="72" data-unit="'+id+'" aria-label="'+esc(unit(id).name)+'"></canvas>'}
  function heading(text){return '<div class="cp-label">'+text+'</div>'}
@@ -256,12 +331,14 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
  }
  function received(loot){return Object.keys(loot).length?cost(loot,false):'Nothing'}
  function finish(result){
+   if(bound)return;
    const r=s.run,win=result==='Clear',loot=reward(win?1:(result==='Retreat'?0.5:0.25));
    add(s.wallet,loot);
    if(win)s.wins++;
    s.report={result,loot,steps:r.step};s.run=null;s.party=s.party.filter(eligible);section='report';
  }
  function advance(route){
+   if(bound)return;
    const r=s.run;
    add(r.bag,route.loot);
    for(const u of r.party){
@@ -274,6 +351,11 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
    else section='expedition'
  }
  function fight(route){
+   if(bound){
+     adoptSnapshot();
+     display();
+     return
+   }
    const r=s.run;
    busy=true;r.pending=true;
    root.hidden=true;clearInterval(timer);save();
@@ -298,6 +380,7 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
    }
  }
  function view(){
+   if(bound&&!saveReadable)return note(!saving?'Save unavailable. Keep this tab open.':'');
    if(homes[section])return viewHome(section);
    switch(section){
      case 'unit':return viewUnit(selected);
@@ -319,10 +402,105 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
      default:return overview()
    }
  }
+ function navigate(act,a){
+   if(act==='back'){
+     section=section==='unit'?source:homes[section]?'homes':section==='leave'?'expedition':'camp';
+     return true
+   }
+   if(act==='go'){
+     if(a==='expedition'&&s.report)section='report';else section=a;
+     return true
+   }
+   if(act==='unit'&&unlocked(a)){source=section;selected=a;section='unit';return true}
+   if(act==='craft'&&unlocked(a)){selected=a;section='craft';return true}
+   return false
+ }
+ async function commitEconomy(act,a,b,tokens){
+   if(!tokens){adoptSnapshot();message='';display();return}
+   const input={generation:tokens.generation,rev:tokens.rev};
+   let result;
+   if(act==='build')result=await bound.buildHousing({...input,key:a});
+   else if(act==='invite')result=await bound.inviteResident({...input,id:a});
+   else if(act==='party')result=await bound.togglePartyMember({...input,id:a});
+   else if(act==='train')result=await bound.trainResident({...input,id:a});
+   else if(act==='job')result=await bound.assignJob({...input,id:a,resource:b});
+   else if(act==='collect')result=await bound.collectJob({...input,id:a});
+   else if(act==='collectall')result=await bound.collectAllJobs(input);
+   else if(act==='item')result=await bound.craftItem({...input,id:selected,item:a});
+   else return;
+   adoptSnapshot();
+   if(result?.status==='ok'){
+     if(act==='build')message='More beds are ready.';
+     else if(act==='invite')message=guests[a][0]+' joined '+(joined(a)?'your party.':'the park.');
+     else if(act==='train')message='Reached level '+s.units[a].level+'.';
+     else if(act==='job')message='Gathering '+materials[b].toLowerCase()+'.';
+     else if(act==='item'){
+       const item=gear[a],slot=item.color?'cosmetic':'equipment';
+       message=item.name+(s.units[selected][slot]?' equipped.':' removed.')
+     }
+     refresh()
+   }else{
+     message='';
+     if(presentation?.reloadRequired||result?.status==='halted')saving=false;
+     else if(presentation?.pause||result?.status==='paused')saving=false
+   }
+   return result
+ }
+ async function injectedClick(target,act,a,b){
+   const was=section;message='';
+   const tokens=controlTokens(target);
+   if(act==='close')return close();
+   if(act==='retrysave'){
+     if(!tokens){adoptSnapshot();display();return}
+     busy=true;
+     try{
+       await bound.retrySave({generation:tokens.generation,rev:tokens.rev});
+       adoptSnapshot();
+       refresh();display()
+     }finally{busy=false}
+     return
+   }
+   if(act==='reloadsave'){
+     busy=true;
+     try{
+       if(typeof bound.reload==='function')await bound.reload();
+       else if(typeof bound.load==='function')await bound.load();
+       adoptSnapshot();refresh();display()
+     }finally{busy=false}
+     return
+   }
+   if(navigate(act,a)){display(was===section);return}
+   if(expeditionWrite(act)){
+     adoptSnapshot();
+     display();
+     return
+   }
+   if(!economyWrite(act))return;
+   if(!canMutate()){adoptSnapshot();display();return}
+   busy=true;
+   try{
+     const before=cloneSave(s);
+     const result=await commitEconomy(act,a,b,tokens);
+     if(result?.status==='ok'&&act==='collect'){
+       const resource=before.units[a]?.job?.resource;
+       if(resource)message='Collected 2 '+materials[resource].toLowerCase()+'.'
+     }
+     if(result?.status==='ok'&&act==='collectall'){
+       const collected={};
+       for(const [id,data] of Object.entries(before.units)){
+         if(data.job&&!s.units[id]?.job)add(collected,{[data.job.resource]:2})
+       }
+       message='Collected '+Object.entries(collected).map(([key,n])=>n+' '+materials[key].toLowerCase()).join(', ')+'.'
+     }
+     display(was===section)
+   }finally{busy=false}
+ }
  function click(e){
    const target=e.target.closest('[data-cp]');
    if(dead||busy||root.hidden||!target||!root.contains(target)||target.disabled)return;
-   const [act,a,b]=target.dataset.cp.split(':');
+   const raw=target.dataset.cp??target.getAttribute?.('data-cp')??'';
+   const [act,a,b]=String(raw).split(':');
+   if(bound){void injectedClick(target,act,a,b);return}
    const was=section;message='';
    if(act==='close'){if(section==='report'){s.report=null;save()}return close()}
    if(act==='back'){
@@ -378,14 +556,17 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
  }
  function display(keep=false){
    if(dead||root.hidden)return;
+   if(bound){adoptSnapshot();captureRenderTokens()}
    const top=keep?root.querySelector('.cp-body')?.scrollTop||0:0;
    const left=keep?root.querySelector('.cp-pick')?.scrollLeft||0:0;
    const page=section==='camp';
    const wallet=Object.entries(materials).map(([k,n])=>'<div>'+icons[k]+'<span>'+n+'<b>'+s.wallet[k]+'</b></span></div>').join('');
+   const recovery=bound&&presentation?.retrySaveAllowed?btn('retrysave','Retry save',false,'cp-gold')
+     :bound&&presentation?.reloadRequired?btn('reloadsave','Reload',false,'cp-gold'):'';
    root.innerHTML='<div class="cp-book" role="dialog" aria-modal="true" aria-label="Park ledger">'+
      '<div class="cp-top">'+(page?icons.home:btn('back','<span aria-label="Back">←</span>'))+'<strong>'+esc(labels[section]||homes[section].name)+'</strong>'+btn('close','Close')+'</div>'+
      '<div class="cp-store" aria-label="Park supplies">'+wallet+'</div>'+
-     (!saving||message?'<div class="cp-alert" role="status">'+esc(!saving?'Save unavailable. Keep this tab open.':message)+'</div>':'')+
+     (!saving||message||recovery?'<div class="cp-alert" role="status">'+esc(!saving?'Save unavailable. Keep this tab open.':message)+recovery+'</div>':'')+
      '<div class="cp-body" tabindex="0">'+view()+'</div></div>';
    const body=root.querySelector('.cp-body'),strip=root.querySelector('.cp-pick');
    if(body)body.scrollTop=top;
@@ -429,10 +610,39 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
    open,close,
    // Call before the story encounter. Recruitment can happen later.
    async meetBird(){
+     if(bound){
+       adoptSnapshot();
+       if(!s.birdForm){
+         const tokens={generation:snapshotView.generation,rev:snapshotView.rev==null?0:snapshotView.rev};
+         const chooser=typeof globalThis.BirdChoice?.choose==='function'?globalThis.BirdChoice:typeof BirdChoice?.choose==='function'?BirdChoice:null;
+         const choose=chooser?()=>chooser.choose():undefined;
+         const result=typeof bound.chooseBirdAppearance==='function'
+           ?await bound.chooseBirdAppearance({...tokens,choose})
+           :await bound.meetBird({...tokens,plumage:await chooser.choose()});
+         adoptSnapshot();
+         if(result?.status!=='ok'&&!s.birdForm)throw Error(result?.reason||'bird-choice-failed');
+         refresh()
+       }
+       return {id:'visitor',species:'bird',plumage:s.birdForm}
+     }
      if(!s.birdForm){s.birdForm=await BirdChoice.choose();save()}
      return {id:'visitor',species:'bird',plumage:s.birdForm}
    },
    recruitBird(name='Bird'){
+     if(bound){
+       return (async()=>{
+         adoptSnapshot();
+         if(!s.birdForm)throw Error('Choose a bird before recruitment');
+         if(!unlocked('visitor')){
+           const tokens={generation:snapshotView.generation,rev:snapshotView.rev==null?0:snapshotView.rev};
+           const result=await bound.recruitBird({...tokens,name});
+           adoptSnapshot();
+           if(result?.status!=='ok'&&!unlocked('visitor'))throw Error(result?.reason||'recruit-failed');
+           refresh()
+         }
+         return unit('visitor')
+       })()
+     }
      if(!s.birdForm)throw Error('Choose a bird before recruitment');
      if(!unlocked('visitor')){
        s.units.visitor={...blank(),name,plumage:s.birdForm};
@@ -441,10 +651,10 @@ window.createCamp=function({root,hero,battle,refresh=()=>{}}){
      }
      return unit('visitor')
    },
-   getHero:()=>unit('hero'),
-   getResidents:()=>Object.keys(s.units).filter(k=>k!=='hero').map(unit),
-   getHomes:()=>({...s.homes}),
-   hasRun:()=>!!s.run,
+   getHero:()=>{if(bound)adoptSnapshot();return unit('hero')},
+   getResidents:()=>{if(bound)adoptSnapshot();return Object.keys(s.units).filter(k=>k!=='hero').map(unit)},
+   getHomes:()=>{if(bound)adoptSnapshot();return {...s.homes}},
+   hasRun:()=>{if(bound)adoptSnapshot();return !!s.run},
    destroy(){
      dead=true;clearInterval(timer);root.removeEventListener('click',click);window.removeEventListener('keydown',back,true);
      root.hidden=true;root.replaceChildren()
