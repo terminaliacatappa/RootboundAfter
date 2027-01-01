@@ -23,7 +23,7 @@ body.ra-04l button {
   overflow: hidden;
   background:
     linear-gradient(#040f2626, transparent 40%, transparent 55%, #071322b5 84%, #06131fef),
-    url("../../grove.png") center / cover no-repeat;
+    var(--grove, url("../../grove.png")) center / cover no-repeat;
   image-rendering: pixelated;
 }
 #entry[hidden], #hub[hidden] { display: none !important; }

@@ -193,5 +193,6 @@ export async function bootPlaytest({
 }
 
 if (typeof document !== 'undefined' && document.getElementById?.('entry')) {
+  import("./grove-depth.mjs").then(m => m.renderGrove(document)).catch(() => {});
   void bootPlaytest();
 }
