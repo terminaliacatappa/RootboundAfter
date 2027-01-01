@@ -490,12 +490,33 @@ async function boot(){
  }
  startRenderer(buffer);
  runtimeModules=await import('./boot-modules.mjs');
+ if(runtimeDevOptIn()){
+   const ownership=await import('./camp-runtime.mjs');
+   await ownership.startPlayableRuntime({
+     enabled:true,
+     preview:false,
+     embedded:window.parent!==window,
+     hero:{name:hero.name,design:hero.design},
+     document,
+     window
+   });
+   byId('heroName').textContent=hero.name;
+   byId('begin').textContent='Diagnostic';
+   byId('begin').disabled=true;byId('replay').hidden=true;
+   resize();new ResizeObserver(resize).observe(field);
+   stage('title');requestAnimationFrame(frame);return
+ }
  camp=createCamp({root:byId('camp'),hero,battle,refresh});refresh();
  byId('heroName').textContent=hero.name;
  byId('begin').textContent=lastChapter?'Continue':'Begin';
  byId('begin').disabled=false;byId('replay').hidden=!lastChapter;
  resize();new ResizeObserver(resize).observe(field);
  stage('title');requestAnimationFrame(frame)
+}
+function runtimeDevOptIn(){
+ try{if(new URLSearchParams(location.search).get('ra04g')==='1')return true}catch{}
+ try{if(sessionStorage.getItem('rootboundAfter.ra04g.dev')==='1')return true}catch{}
+ return false
 }
 boot().catch(e=>{byId('error').hidden=false;console.error(e)})
 })();
