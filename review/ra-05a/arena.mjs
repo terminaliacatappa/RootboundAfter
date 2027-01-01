@@ -883,8 +883,65 @@ function canAct(actor) {
   return living(actor) && !actor.guarding && actor.recoveryTicks === 0 && actor.attackTicks === 0;
 }
 
-// RA-05C reuse: party timers, player control and opening-swing resolution.
-// Mimosa-only stepArena keeps the same order and outcomes.
+// RA-05C / RA-05E reuse: party timers, per-actor control and opening-swing
+// resolution. Mimosa-only stepArena keeps the same order and outcomes.
+export function tickArenaPartyTimers(state, events) {
+  tickPartyTimers(state, events);
+}
+
+export function partyActorCanAct(actor) {
+  return canAct(actor);
+}
+
+export function moveArenaPartyActor(state, actor, input) {
+  movePlayer(state, actor, input);
+}
+
+export function controlArenaPartyActor(state, actor, parsed, events, edges) {
+  if (!actor || !living(actor)) return;
+  movePlayer(state, actor, parsed);
+
+  if (
+    edges.guardEdge
+    && living(actor)
+    && !actor.guarding
+    && actor.guardRecoveryTicks === 0
+    && actor.attackTicks === 0
+    && actor.recoveryTicks === 0
+  ) {
+    startGuard(state, actor, events);
+  }
+
+  const wantsAttack = (edges.attackEdge || parsed.attackHeld) && canAct(actor);
+  if (wantsAttack) startPlayerAttack(state, actor, parsed, events);
+
+  if (edges.ultimateEdge && canAct(actor)) {
+    events.push({
+      type: 'ultimate-request',
+      tick: state.tick,
+      actorId: actor.id,
+      ultimate: actor.ultimate,
+      x: actor.x,
+      y: actor.y,
+    });
+  }
+}
+
+export function resolveArenaOpeningSwing(state, actor, events) {
+  if (
+    actor
+    && living(actor)
+    && actor.attackTicks > 0
+    && events.some((event) => event.type === 'attack-start' && event.actorId === actor.id)
+  ) {
+    resolvePlayerAttackHits(state, actor, events);
+    actor.attackTicks -= 1;
+    if (actor.attackTicks === 0 && actor.swingHits.length === 0) {
+      emitAttackMiss(state, actor, events, { move: 'Claw swipe' });
+    }
+  }
+}
+
 export function stepPartyPhase(next, parsed, events) {
   const player = byId(next.party, next.playerId);
 
@@ -896,37 +953,9 @@ export function stepPartyPhase(next, parsed, events) {
   next.latches.skillPressed = parsed.skillPressed;
   next.latches.ultimatePressed = parsed.ultimatePressed;
 
-  tickPartyTimers(next, events);
-
-  if (player && living(player)) {
-    movePlayer(next, player, parsed);
-
-    if (guardEdge && living(player) && !player.guarding && player.guardRecoveryTicks === 0 && player.attackTicks === 0 && player.recoveryTicks === 0) {
-      startGuard(next, player, events);
-    }
-
-    const wantsAttack = (attackEdge || parsed.attackHeld) && canAct(player);
-    if (wantsAttack) startPlayerAttack(next, player, parsed, events);
-
-    if (ultimateEdge && canAct(player)) {
-      events.push({
-        type: 'ultimate-request',
-        tick: next.tick,
-        actorId: player.id,
-        ultimate: player.ultimate,
-        x: player.x,
-        y: player.y,
-      });
-    }
-  }
-
-  if (player && living(player) && player.attackTicks > 0 && events.some((event) => event.type === 'attack-start' && event.actorId === player.id)) {
-    resolvePlayerAttackHits(next, player, events);
-    player.attackTicks -= 1;
-    if (player.attackTicks === 0 && player.swingHits.length === 0) {
-      emitAttackMiss(next, player, events, { move: 'Claw swipe' });
-    }
-  }
+  tickArenaPartyTimers(next, events);
+  controlArenaPartyActor(next, player, parsed, events, { attackEdge, guardEdge, ultimateEdge });
+  resolveArenaOpeningSwing(next, player, events);
 }
 
 export function finishArenaTick(next, events) {

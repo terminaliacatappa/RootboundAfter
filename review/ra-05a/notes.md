@@ -179,6 +179,14 @@ Attack hitboxes are independent of physical collision.
   turn-based checkpoints do not yet persist it.
 - `defense` is accepted as well as `def`.
 
+## RA-05E reuse
+
+`tickArenaPartyTimers`, `controlArenaPartyActor`, `resolveArenaOpeningSwing`,
+`partyActorCanAct` and `moveArenaPartyActor` are exported so later party
+simulation can drive each living member through the same combat kernel.
+`stepPartyPhase` still controls only `playerId` and keeps the reviewed tick
+order. RA-05A `createArena` remains Mimosa-only.
+
 ## Review decisions
 
 Simultaneous wipes remain distinct in simulation and count as defeat for future
