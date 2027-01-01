@@ -388,15 +388,15 @@ test('party members keep independent HP, Focus and ultimate', () => {
   assert.equal(playerOf(result.state).ultimate, 4);
 });
 
-test('skillPressed spends configured Focus without inventing an effect', () => {
+test('skillPressed stays inert until an effect is implemented', () => {
   const start = arena({
     startingFocus: 3,
     party: [hero({ skillCost: 2 })],
   });
   const result = stepArena(start, { skillPressed: true });
-  assert.equal(playerOf(result.state).focus, 1);
-  assert.equal(result.state.enemies[0].hp, ENEMIES.mimosa.maxHp);
-  assert.equal(result.events.some((event) => event.type === 'skill-start'), true);
+  assert.equal(playerOf(result.state).focus, 3);
+  assert.equal(playerOf(result.state).recoveryTicks, 0);
+  assert.deepEqual(result.events, []);
   const ignored = stepArena(arena({ startingFocus: 3 }), { skillPressed: true });
   assert.equal(playerOf(ignored.state).focus, 3);
 });

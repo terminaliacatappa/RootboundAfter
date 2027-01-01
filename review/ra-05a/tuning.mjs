@@ -83,6 +83,10 @@ export function mergeTuning(overrides) {
       throw new RangeError(`${key} must be a non-negative integer`);
     }
   }
+  for (const key of ["attackActiveTicks", "guardDurationTicks", "enemyAttackActiveTicks", "enemyTelegraphTicks", "thornRadius", "attackRecoveryReferenceSpeed"]) {
+    if (tuning[key] <= 0) throw new RangeError(key + " must be positive");
+  }
+  if (Object.values(tuning).some(v => v < 0)) throw new RangeError("Negative tuning value");
   if (tuning.collisionIterations < 1) {
     throw new RangeError('collisionIterations must be at least 1');
   }
@@ -105,5 +109,5 @@ export function attackRecoveryTicks(speed, tuning) {
 }
 
 export function rawHit(attack, defence) {
-  return Math.max(1, Math.round(attack) - defence);
+  return Math.max(1, Math.round(Math.round(attack) - defence));
 }

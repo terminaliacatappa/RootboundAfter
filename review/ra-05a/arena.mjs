@@ -298,6 +298,9 @@ export function createArena(config) {
   ));
   const enemies = config.enemies.map((entry, index) => makeEnemyActor(entry, index, tuning));
   assertUniqueIds([...party, ...enemies]);
+  for (const a of [...party, ...enemies]) {
+    if (a.radius * 2 > Math.min(tuning.arenaWidth,tuning.arenaHeight)) throw new RangeError("Actor cannot fit in arena");
+  }
   const playerId = has(config, 'playerId') ? config.playerId : party[0].id;
   if (!party.some((member) => member.id === playerId)) {
     throw new RangeError('playerId must identify a party member');
@@ -325,7 +328,14 @@ export function createArena(config) {
       ultimatePressed: false,
     },
   };
+  selectSurvivor(state);
   return state;
+}
+
+function selectSurvivor(state) {
+  if (!state.party.some(a => a.id === state.playerId && living(a))) {
+    state.playerId = state.party.find(living)?.id ?? state.playerId;
+  }
 }
 
 function readBoolean(input, key, fallback) {
@@ -397,19 +407,6 @@ function grantFocus(state, actor, action, events) {
       reason: action,
     });
   }
-}
-
-function spendSkillFocus(state, actor, events) {
-  const previous = actor.focus;
-  actor.focus = nextFocus(actor.focus, 'skill', actor.skillCost);
-  events.push({
-    type: 'focus-change',
-    tick: state.tick,
-    actorId: actor.id,
-    previous,
-    focus: actor.focus,
-    reason: 'skill',
-  });
 }
 
 function applyKnockback(state, target, dirX, dirY, events) {
@@ -774,7 +771,7 @@ function stepEnemy(state, enemy, events) {
   }
 
   if (enemy.ai === 'idle') {
-    enemy.aiTicks -= 1;
+    enemy.aiTicks = Math.max(0, enemy.aiTicks - 1);
     const dist = hypot(target.x - enemy.x, target.y - enemy.y);
     if (dist <= state.tuning.enemyAggroRange && enemy.aiTicks <= 0) {
       enemy.ai = 'approach';
@@ -789,7 +786,7 @@ function stepEnemy(state, enemy, events) {
       beginTelegraph(state, enemy, target, events);
       return;
     }
-      const step = state.tuning.enemyApproachSpeed * TICK_DT;
+    const step = state.tuning.enemyApproachSpeed * TICK_DT;
     if (dist > AIM_EPSILON) {
       enemy.x += ((target.x - enemy.x) / dist) * Math.min(step, dist);
       enemy.y += ((target.y - enemy.y) / dist) * Math.min(step, dist);
@@ -799,7 +796,7 @@ function stepEnemy(state, enemy, events) {
   }
 
   if (enemy.ai === 'telegraph') {
-    enemy.aiTicks -= 1;
+    enemy.aiTicks = Math.max(0, enemy.aiTicks - 1);
     if (enemy.telegraph) enemy.telegraph.remainingTicks = Math.max(0, enemy.aiTicks);
     if (enemy.aiTicks <= 0) {
       enemy.ai = 'attack';
@@ -840,7 +837,7 @@ function stepEnemy(state, enemy, events) {
   }
 
   if (enemy.ai === 'recover') {
-    enemy.aiTicks -= 1;
+    enemy.aiTicks = Math.max(0, enemy.aiTicks - 1);
     if (enemy.aiTicks <= 0) enemy.ai = 'approach';
   }
 }
@@ -886,19 +883,18 @@ function canAct(actor) {
 
 export function stepArena(state, input) {
   assertState(state);
-  const parsed = readArenaInput(input);
   const next = clone(state);
   if (next.paused || next.outcome !== null) {
     return { state: next, events: [] };
   }
 
+  const parsed = readArenaInput(input);
   next.tick += 1;
   const events = [];
   const player = byId(next.party, next.playerId);
 
   const attackEdge = parsed.attackPressed && !next.latches.attackPressed;
   const guardEdge = parsed.guardPressed && !next.latches.guardPressed;
-  const skillEdge = parsed.skillPressed && !next.latches.skillPressed;
   const ultimateEdge = parsed.ultimatePressed && !next.latches.ultimatePressed;
   next.latches.attackPressed = parsed.attackPressed;
   next.latches.guardPressed = parsed.guardPressed;
@@ -916,21 +912,6 @@ export function stepArena(state, input) {
 
     const wantsAttack = (attackEdge || parsed.attackHeld) && canAct(player);
     if (wantsAttack) startPlayerAttack(next, player, parsed, events);
-
-    if (skillEdge && canAct(player) && player.skillCost !== null) {
-      if (player.focus >= player.skillCost) {
-        spendSkillFocus(next, player, events);
-        player.recoveryTicks = next.tuning.skillRecoveryTicks;
-        events.push({
-          type: 'skill-start',
-          tick: next.tick,
-          actorId: player.id,
-          cost: player.skillCost,
-          x: player.x,
-          y: player.y,
-        });
-      }
-    }
 
     if (ultimateEdge && canAct(player)) {
       events.push({
@@ -955,6 +936,7 @@ export function stepArena(state, input) {
   for (const enemy of next.enemies) stepEnemy(next, enemy, events);
 
   resolveCollisions(next);
+  selectSurvivor(next);
   settleOutcome(next, events);
   return { state: next, events };
 }
@@ -989,7 +971,40 @@ export function restoreArena(snapshot) {
   assertState(snapshot);
   const restored = serializeArena(snapshot);
   assertState(restored);
-  mergeTuning(restored.tuning);
+  // Reuse the config checks without discarding mid-action timers or hit lists.
+  const initial = createArena({...restored, startingFocus: restored.party.map(a => a.focus)});
+  function requireValid(ok) {
+    if (!ok) throw new RangeError('Invalid arena snapshot');
+  }
+  requireValid(initial.playerId === restored.playerId && initial.outcome === restored.outcome);
+  requireValid(typeof restored.enemyAi === 'boolean' && restored.rng.state >>> 0 === restored.rng.state);
+  requireValid(Object.keys(initial.tuning).every(k => has(restored.tuning, k)));
+  requireValid(Object.keys(initial.latches).every(k => typeof restored.latches[k] === 'boolean'));
+  const templates = allActors(initial);
+  allActors(restored).forEach((a,i) => {
+    const base = templates[i];
+    for (const key of Object.keys(base)) {
+      requireValid(has(a,key));
+      if (key.endsWith('Ticks')) requireValid(isCount(a[key]));
+      else if (key === 'facingX' || key === 'facingY') requireValid(isFiniteNumber(a[key]));
+      else if (!['ai','guarding','telegraph','swingHits'].includes(key)) requireValid(a[key] === base[key]);
+    }
+    requireValid(Array.isArray(a.swingHits) && new Set(a.swingHits).size === a.swingHits.length &&
+      a.swingHits.every(id => templates.some(t => t.side !== a.side && t.id === id)));
+    if (a.side === 'party') {
+      requireValid(a.guarding === (a.guardTicks > 0));
+      return;
+    }
+    requireValid(['idle','approach','telegraph','attack','recover','defeated'].includes(a.ai));
+    requireValid((a.ai === 'attack') === (a.attackTicks > 0));
+    if (a.ai === 'attack' || a.ai === 'telegraph') {
+      const t = a.telegraph;
+      requireValid(isPlainObject(t) && t.move === a.move && byId(restored.party,t.targetId) &&
+        [t.originX,t.originY,t.targetX,t.targetY].every(isFiniteNumber) &&
+        t.radius === restored.tuning.thornRadius && t.remainingTicks === a.aiTicks &&
+        t.totalTicks === restored.tuning.enemyTelegraphTicks && t.remainingTicks <= t.totalTicks);
+    } else requireValid(a.telegraph === null);
+  });
   return restored;
 }
 
@@ -1002,5 +1017,6 @@ export function accumulateTicks(accumulator, elapsedSeconds) {
   }
   const next = accumulator + elapsedSeconds * TICK_HZ;
   const ticks = Math.floor(next + 1e-12);
-  return { ticks, accumulator: next - ticks };
+  if (!Number.isSafeInteger(ticks)) throw new RangeError('Tick count overflow');
+  return { ticks, accumulator: Math.max(0, next - ticks) };
 }

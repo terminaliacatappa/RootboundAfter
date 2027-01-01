@@ -108,7 +108,7 @@ Required types: `attack-start`, `attack-hit`, `attack-miss`, `damage`,
 `guard-start`, `guard-end`, `focus-change`, `enemy-telegraph`, `knockback`,
 `defeated`, `victory`, `defeat`.
 
-Extension events: `skill-start`, `ultimate-request`.
+Extension event: `ultimate-request`.
 
 Simultaneous wipe emits `defeat` with `simultaneous: true` and sets
 `outcome: 'simultaneous'`.
@@ -162,8 +162,7 @@ Attack hitboxes are independent of physical collision.
 - Explicit aim skips assist and uses facing plus arc.
 - One Focus is granted when a swing or Guard successfully starts, never per
   frame or per target.
-- Skill and ultimate effects are not defined. A configured `skillCost` spends
-  Focus and emits `skill-start` only. `ultimatePressed` emits `ultimate-request`
+- Skills remain inert until effects are approved. `ultimatePressed` emits `ultimate-request`
   and does not change the gauge.
 - Mimosa Thorn locks onto the target's position at telegraph start so the
   player can leave the circle.
@@ -180,12 +179,10 @@ Attack hitboxes are independent of physical collision.
   turn-based checkpoints do not yet persist it.
 - `defense` is accepted as well as `def`.
 
-## Decisions for Codex review
+## Review decisions
 
-1. Simultaneous wipe currently reports `outcome: 'simultaneous'` and a `defeat`
-   event. Confirm whether expedition flow should treat that as defeat.
-2. Skill Focus spend without an effect is an extension stub. Confirm whether
-   skill input should remain inert until effects are approved.
-3. Guard uses RA-03E 50% mitigation and does not heal. Turn-based Guard heals 5.
-4. Party wipe, not protagonist-only death, ends the arena.
-5. Provisional spatial and timing numbers need playtest confirmation.
+Simultaneous wipes remain distinct in simulation and count as defeat for future
+settlement. No arena outcome currently changes expedition progress. Control
+passes to the first surviving party member if the controlled actor falls.
+Guard halves damage without healing for this experiment. Tuning remains
+provisional. No unimplemented skill consumes Focus or recovery time.
