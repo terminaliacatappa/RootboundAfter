@@ -67,7 +67,7 @@ function livingSide(combatants, side) {
 }
 
 function specialFor(species) {
-  return PARTY_SPECIAL[species] ?? PARTY_SPECIAL.cat;
+  return typeof species === 'string' && has(PARTY_SPECIAL, species) ? PARTY_SPECIAL[species] : PARTY_SPECIAL.cat;
 }
 
 function speciesOf(run, combatant) {
@@ -153,15 +153,17 @@ function readRunForInit(run) {
 }
 
 function nextAttempt(run, options) {
-  if (options && options.attempt !== undefined) {
-    if (!isPositiveCount(options.attempt)) return { error: 'attempt-invalid' };
-    return { attempt: options.attempt };
+  let attempt = 1;
+  if (run.battleStart != null || run.pending === true) {
+    // The controller must also check receipts against the full save before retry.
+    const check = validateCheckpoint(wrapSave(run));
+    if (check.mode !== 'retry') return { error: 'retry-boundary-invalid' };
+    attempt = run.battleStart.attempt + 1;
   }
-  if (isPlainObject(run.battleStart) && isPositiveCount(run.battleStart.attempt)
-    && (run.checkpoint == null)) {
-    return { attempt: run.battleStart.attempt + 1 };
+  if (!isPositiveCount(attempt) || (options.attempt !== undefined && options.attempt !== attempt)) {
+    return { error: 'attempt-invalid' };
   }
-  return { attempt: 1 };
+  return { attempt };
 }
 
 function buildCombatants(entrants, kinds, focusValues) {
@@ -223,10 +225,9 @@ export function createBattleCheckpoint(run, options) {
   if (!isPlainObject(options)) return { status: 'invalid', run, reason: 'options-malformed' };
   const focus = readFocusOption(options.focus, parsed.entrants);
   if (focus.error) return { status: 'invalid', run, reason: focus.error };
+  if (run.checkpoint != null) return { status: 'invalid', run, reason: 'checkpoint-exists' };
   const att = nextAttempt(run, options);
   if (att.error) return { status: 'invalid', run, reason: att.error };
-  if (run.checkpoint != null) return { status: 'invalid', run, reason: 'checkpoint-exists' };
-
   const next = clone(run);
   const key = encounterKeyOf(next.id, next.step, next.branch);
   const attempt = att.attempt;
@@ -264,6 +265,9 @@ export function createBattleCheckpoint(run, options) {
 
 function readIntent(intent) {
   if (!isPlainObject(intent)) return null;
+  for (const [field, alias] of [['checkpointId','baseCheckpointId'], ['seq','baseSequence'], ['targetSlot','target']]) {
+    if (has(intent,field) && has(intent,alias) && intent[field] !== intent[alias]) return null;
+  }
   const checkpointId = intent.checkpointId ?? intent.baseCheckpointId;
   const seq = intent.seq ?? intent.baseSequence;
   const actorSlot = intent.actorSlot;
@@ -460,7 +464,10 @@ function buildResult(run, combatants, lastAction, seq) {
 
 function continueTurn(run, combatants, lastAction, seq) {
   const actor = nextActor(combatants);
-  actor.guard = false;
+  if (actor.guard) {
+    actor.guard = false;
+    record(lastAction.events, { type: 'guard', slot: actor.slot, active: false });
+  }
   const key = run.checkpoint.encounter.key;
   const attempt = run.checkpoint.encounter.attempt;
   return {
@@ -544,6 +551,7 @@ export function resolveAction(save, intent) {
     if (action !== expected && canonicalAction(action) !== expected) {
       return reply('invalid', save, 'action-invalid');
     }
+    if (!needsTarget(expected) && parsed.targetSlot !== undefined) return reply('invalid', save, 'target-invalid');
     if (needsTarget(expected)) {
       const victim = chooseEnemyTarget(actor, livingSide(combatants, 'party'));
       if (!victim) return reply('invalid', save, 'no-living-target');
