@@ -136,17 +136,90 @@ function requestFromSave(save) {
   };
 }
 
+function isThenable(value) {
+  return value != null && (typeof value === 'object' || typeof value === 'function')
+    && typeof value.then === 'function';
+}
+
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b) return false;
+  if (a === null || b === null || typeof a !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    return a.every((item, index) => sameValue(item, b[index]));
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((key) => Object.prototype.hasOwnProperty.call(b, key) && sameValue(a[key], b[key]));
+}
+
+function receiptsValue(save) {
+  if (!isPlainObject(save) || !Object.prototype.hasOwnProperty.call(save, 'settlementReceipts')
+    || save.settlementReceipts === undefined) {
+    return undefined;
+  }
+  return save.settlementReceipts;
+}
+
+/**
+ * Ordinary camp edits may change idle/route camp fields only. They must not
+ * create, advance, retreat or rewrite an expedition, and they must not touch
+ * combat checkpoints, settlement receipts, wins or the expedition counter.
+ *
+ * Later route transitions (depart, non-combat visit, retreat, and the report
+ * dismissal that follows a finished run) are not ordinary camp edits. They
+ * will use a separate controller method that is allowed to change `run` and
+ * `report` under route-transition checks. That later method still cannot write
+ * a combat checkpoint, settle a result, or replace a save wholesale.
+ * Combat start, retry, action confirm and settlement stay on the existing
+ * controller methods.
+ */
+function ordinaryCampProtection(base, proposed, { creating }) {
+  if (!isPlainObject(proposed)) return 'proposed-not-object';
+  if (Object.prototype.hasOwnProperty.call(proposed, 'rev') && proposed.rev !== undefined) {
+    const baseRev = creating ? 0 : (isCount(base?.rev) ? base.rev : 0);
+    if (proposed.rev !== baseRev) return 'revision-not-owned';
+  }
+  if (creating) {
+    if (proposed.run != null) return 'protected-run-changed';
+  } else if (!sameValue(proposed.run ?? null, base.run ?? null)) {
+    return 'protected-run-changed';
+  }
+  if (!sameValue(receiptsValue(proposed) ?? null, creating ? (receiptsValue(proposed) ?? null) : (receiptsValue(base) ?? null))) {
+    if (!creating) return 'protected-receipts-changed';
+  }
+  if (!creating) {
+    if ((proposed.wins ?? 0) !== (base.wins ?? 0)) return 'protected-wins-changed';
+    if ((proposed.count ?? 0) !== (base.count ?? 0)) return 'protected-count-changed';
+  } else if (proposed.wins != null && proposed.wins !== 0) {
+    return 'protected-wins-changed';
+  }
+  const run = proposed.run;
+  if (isPlainObject(run) && (run.pending === true || run.checkpoint != null || run.battleStart != null || run.branch != null)) {
+    return 'protected-checkpoint-changed';
+  }
+  return null;
+}
+
 /**
  * @param {object} options
  * @param {ReturnType<import('./storage.mjs').createSaveStore>} options.store
  * @param {() => string} options.createRunId
+ * @param {() => object} [options.createInitialCamp] Injected first-camp factory.
+ *   Used only when storage has positively confirmed the save key is missing.
  */
-export function createRecoveryController({ store, createRunId } = {}) {
+export function createRecoveryController({ store, createRunId, createInitialCamp } = {}) {
   if (!store || typeof store.read !== 'function' || typeof store.commit !== 'function') {
     throw new TypeError('store is required');
   }
   if (typeof createRunId !== 'function') {
     throw new TypeError('createRunId is required');
+  }
+  if (createInitialCamp !== undefined && typeof createInitialCamp !== 'function') {
+    throw new TypeError('createInitialCamp must be a function');
   }
 
   let committed = null;
@@ -288,6 +361,152 @@ export function createRecoveryController({ store, createRunId } = {}) {
     const reason = outcome.result?.reason ?? 'save-failed';
     if (outcome.halt) return snapshot('halted', reason);
     return snapshot('paused', reason);
+  }
+
+  function expectedRevision() {
+    if (readInfo?.status === 'missing') return 0;
+    if (committed && isCount(committed.rev)) return committed.rev;
+    if (readInfo && isCount(readInfo.rev)) return readInfo.rev;
+    return committed ? 0 : null;
+  }
+
+  function campStorageBlock() {
+    const status = readInfo?.status;
+    if (status === 'missing') return null;
+    if (status === 'inaccessible') return snapshot('blocked', readInfo.reason ?? 'storage-inaccessible');
+    if (status === 'malformed') return snapshot('blocked', readInfo.reason ?? 'malformed-json');
+    if (status === 'invalid') return snapshot('blocked', readInfo.reason ?? 'camp-structure-invalid');
+    if (status === 'future' || mode === 'future') return snapshot('future', readInfo?.reason ?? 'future-save-protected');
+    if (status === 'conflict' || mode === 'blocked') return snapshot('blocked', readInfo?.reason ?? 'blocked');
+    return null;
+  }
+
+  // Delayed camp controls must present both the rendered generation and revision.
+  function campMutationGuard(input) {
+    if (!isPlainObject(input)) return snapshot('invalid', 'options-malformed');
+    if (input.generation === undefined) return snapshot('invalid', 'generation-required');
+    if (input.generation !== generation) return snapshot('stale', 'session-invalid');
+    if (input.rev === undefined) return snapshot('invalid', 'revision-required');
+    if (input.rev !== expectedRevision()) return snapshot('stale', 'stale-revision');
+    if (writing) return snapshot('rejected', 'write-in-progress');
+    if (!loaded) return snapshot('rejected', 'not-loaded');
+    if (halted) return snapshot('halted', 'reload-required');
+    if (paused) return snapshot('paused', 'save-failed');
+    const status = store.getStatus?.();
+    if (!status?.canWrite || session !== status.sessionId) {
+      return snapshot('rejected', status?.writer === 'unsupported' ? 'web-locks-unavailable' : 'writer-not-owned');
+    }
+    const storageBlock = campStorageBlock();
+    if (storageBlock) return storageBlock;
+    if (readInfo?.status === 'missing') return null;
+    if (mode === 'retry' || mode === 'resume' || mode === 'settle') {
+      return snapshot('rejected', 'camp-mutation-forbidden');
+    }
+    if (mode !== 'idle' && mode !== 'route') {
+      return snapshot('rejected', 'camp-mutation-forbidden');
+    }
+    if (committed == null) return snapshot('blocked', readInfo?.reason ?? 'blocked');
+    return null;
+  }
+
+  function resolveFactory(input) {
+    if (typeof input?.createInitial === 'function') return input.createInitial;
+    if (typeof createInitialCamp === 'function') return createInitialCamp;
+    return null;
+  }
+
+  function applySyncCallback(callback, draft, thrownReason) {
+    let result;
+    try {
+      result = callback(draft);
+    } catch {
+      return { ok: false, reason: thrownReason };
+    }
+    if (isThenable(result)) return { ok: false, reason: 'async-mutation-rejected' };
+    if (result === undefined) return { ok: true, value: draft };
+    if (!isPlainObject(result)) return { ok: false, reason: 'proposed-not-object' };
+    return { ok: true, value: result };
+  }
+
+  /**
+   * Controller-owned ordinary camp mutation.
+   * Requires the rendered generation and expected revision.
+   * First-save creation is allowed only after a confirmed missing key.
+   */
+  async function commitCampChange(options) {
+    const blocked = campMutationGuard(options);
+    if (blocked) return blocked;
+    if (typeof options.mutate !== 'function') return snapshot('invalid', 'mutation-required');
+
+    const creating = readInfo?.status === 'missing';
+    const token = generation;
+    writing = true;
+    let persistStarted = false;
+    try {
+      let base;
+      if (creating) {
+        const factory = resolveFactory(options);
+        if (!factory) return snapshot('invalid', 'initial-camp-factory-required');
+        let produced;
+        try {
+          produced = factory();
+        } catch {
+          return snapshot('invalid', 'initial-camp-factory-threw');
+        }
+        if (isThenable(produced)) return snapshot('invalid', 'async-mutation-rejected');
+        if (!isPlainObject(produced)) return snapshot('invalid', 'initial-camp-invalid');
+        try {
+          base = clone(produced);
+        } catch {
+          return snapshot('invalid', 'initial-camp-invalid');
+        }
+        const created = validateCheckpoint(base);
+        if (!created.valid || created.mode !== 'idle') {
+          return snapshot('invalid', created.reason ?? 'initial-camp-invalid');
+        }
+      } else {
+        base = clone(committed);
+      }
+
+      let draft;
+      try {
+        draft = clone(base);
+      } catch {
+        return snapshot('invalid', 'proposed-invalid');
+      }
+
+      const applied = applySyncCallback(options.mutate, draft, 'mutation-threw');
+      if (!applied.ok) return snapshot('invalid', applied.reason);
+
+      let proposed;
+      try {
+        proposed = clone(applied.value);
+      } catch {
+        return snapshot('invalid', 'proposed-invalid');
+      }
+
+      const protection = ordinaryCampProtection(base, proposed, { creating });
+      if (protection) return snapshot('invalid', protection);
+
+      const checked = validateCheckpoint(proposed);
+      if (!checked.valid || (checked.mode !== 'idle' && checked.mode !== 'route')) {
+        return snapshot('invalid', checked.reason ?? 'proposed-invalid');
+      }
+      if (creating && checked.mode !== 'idle') {
+        return snapshot('invalid', 'initial-camp-invalid');
+      }
+      if (!creating && checked.mode !== mode) {
+        return snapshot('invalid', 'proposed-mode-changed');
+      }
+
+      persistStarted = true;
+      const outcome = await persist(proposed);
+      if (!outcome.ok) return persistFailure(outcome);
+      lastEvents = [];
+      return snapshot('ok', null);
+    } finally {
+      if (!persistStarted && generation === token) writing = false;
+    }
   }
 
   async function load() {
@@ -529,6 +748,7 @@ export function createRecoveryController({ store, createRunId } = {}) {
     confirmAction,
     prepareEnemyIntent,
     acknowledgeResult,
+    commitCampChange,
     suspend,
     resume,
     retrySave,
