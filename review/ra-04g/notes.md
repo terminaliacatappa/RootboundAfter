@@ -109,8 +109,7 @@ entry and skips `createCamp`.
 
 ## Remaining risks
 
-- A default playable tab can still overwrite a diagnostic tab's save because
-  `camp.js` does not take `rootboundAfter.writer`.
+- Diagnostic storage reads the real key and refuses every write. The legacy park can still change that key. Reload the diagnostic to see such changes.
 - Starting Focus and between-battle Focus retention remain undecided.
 - iPhone Home Screen lifecycle, Safari Web Locks and storage eviction still
   need a real device.

@@ -105,9 +105,21 @@ export function getInitializationCount() {
   return initializationCount;
 }
 
-export async function resetOwnedRuntime() {
+let starting;
+let resetting;
+
+export function resetOwnedRuntime() {
+  if (resetting) return resetting;
+  resetting = resetSession().finally(() => { resetting = null; });
+  return resetting;
+}
+
+async function resetSession() {
+  if (starting) await starting;
+
   const current = ownedSession;
   ownedSession = null;
+  current?.cleanup();
   if (current?.runtime && typeof current.runtime.detach === 'function') {
     await current.runtime.detach();
   }
@@ -230,39 +242,50 @@ function publishDiagnosticGlobal(session, windowTarget) {
  * Construct and optionally load the single playable runtime.
  * Construction never writes a save. Hidden documents do not acquire the writer.
  */
-export async function startPlayableRuntime({
-  enabled = false,
-  preview = false,
-  embedded = false,
-  hero,
-  storage,
-  locks,
-  instanceId,
-  createRunId,
-  now,
-  random,
-  chooseBird,
-  document: documentTarget,
-  window: windowTarget,
-  navigator: navigatorObject,
-  render = true,
-} = {}) {
+export async function startPlayableRuntime(options = {}) {
+  const { enabled, preview, embedded, window: target } = options;
+  if (enabled !== true || preview || embedded || isEmbeddedSession(target ?? {})) {
+    return { skipped: true, reason: !enabled ? 'disabled' : preview ? 'preview' : 'embedded', runtime: null };
+  }
+  if (resetting) await resetting;
   if (ownedSession) return ownedSession;
+  if (!starting) starting = initialize(options).finally(() => { starting = null; });
+  return starting;
+}
 
-  if (!enabled) {
-    return { skipped: true, reason: 'disabled', runtime: null };
-  }
-  if (preview || embedded) {
-    const skipped = { skipped: true, reason: preview ? 'preview' : 'embedded', runtime: null };
-    if (render) renderDiagnostic({ ...skipped, instanceId: null }, documentTarget);
-    return skipped;
-  }
+// Observe the existing lifecycle handlers after their promises settle.
+// No independent event listeners or timers are needed for the diagnostic.
+function observe(target, refresh) {
+  const handlers = new Map();
+  return {
+    get visibilityState() { return target.visibilityState; },
+    addEventListener(type, fn) {
+      const handler = event => Promise.resolve(fn(event)).then(refresh, refresh);
+      handlers.set(fn, handler);
+      target.addEventListener(type, handler);
+    },
+    removeEventListener(type, fn) {
+      target.removeEventListener(type, handlers.get(fn));
+      handlers.delete(fn);
+    },
+  };
+}
 
-  const resolvedStorage = storage ?? createSafeBrowserStorage();
+async function initialize({
+  hero, storage, locks, instanceId, createRunId, now, random, chooseBird,
+  document: documentTarget, window: windowTarget, navigator: navigatorObject, render = true,
+}) {
+  const source = storage ?? createSafeBrowserStorage();
+  // The legacy park does not participate in Web Locks. Enforce isolation
+  // even if a developer calls a runtime command from the console.
+  const resolvedStorage = Object.freeze({
+    getItem: key => source.getItem(key),
+    setItem() { throw new DOMException('Read-only diagnostic', 'SecurityError'); },
+  });
   const resolvedLocks = locks !== undefined ? locks : resolveBrowserLocks(navigatorObject ?? windowTarget?.navigator ?? globalThis.navigator);
   const resolvedInstanceId = instanceId ?? createInstanceId();
   const boundHero = bindPlayableHero(hero);
-  const before = snapshotSave(resolvedStorage);
+
 
   const runtime = createCampRuntime({
     storage: resolvedStorage,
@@ -275,47 +298,30 @@ export async function startPlayableRuntime({
     chooseBird: typeof chooseBird === 'function' ? chooseBird : bindExistingBirdChooser(windowTarget?.BirdChoice ?? globalThis.BirdChoice),
   });
 
-  const afterConstruct = snapshotSave(resolvedStorage);
-  const beforeRaw = before && typeof before === 'object' ? `inaccessible:${before.name}` : before;
-  const afterRaw = afterConstruct && typeof afterConstruct === 'object' ? `inaccessible:${afterConstruct.name}` : afterConstruct;
-  if (beforeRaw !== afterRaw) {
-    throw new Error('runtime construction wrote a save');
-  }
-
-  if (documentTarget && windowTarget) {
-    runtime.attach({ document: documentTarget, window: windowTarget });
-  }
-
-  let loaded = runtime.getState();
-  if (!hiddenDocument(documentTarget)) {
-    loaded = await runtime.load();
-  }
-
-  initializationCount += 1;
-  ownedSession = {
-    skipped: false,
-    reason: null,
-    runtime,
-    loaded,
-    storage: resolvedStorage,
-    instanceId: resolvedInstanceId,
-    hero: boundHero,
+  const refresh = () => {
+    if (render && ownedSession?.runtime === runtime) renderDiagnostic(ownedSession, documentTarget);
   };
-
-  if (render) renderDiagnostic(ownedSession, documentTarget);
-  publishDiagnosticGlobal(ownedSession, windowTarget);
-
-  if (render && documentTarget && typeof documentTarget.addEventListener === 'function') {
-    const refresh = () => {
-      if (!ownedSession) return;
-      setTimeout(() => {
-        if (ownedSession) renderDiagnostic(ownedSession, documentTarget);
-      }, 0);
+  const cleanup = () => {
+    if (windowTarget) delete windowTarget.RootboundRuntimeDiagnostic;
+    if (render) documentTarget?.getElementById?.(DIAGNOSTIC_ID)?.remove();
+  };
+  try {
+    if (documentTarget && windowTarget) {
+      runtime.attach({ document: observe(documentTarget, refresh), window: observe(windowTarget, refresh) });
+    }
+    const loaded = hiddenDocument(documentTarget) ? runtime.getState() : await runtime.load();
+    const session = {
+      skipped: false, reason: null, runtime, loaded, storage: resolvedStorage,
+      instanceId: resolvedInstanceId, hero: boundHero, cleanup,
     };
-    documentTarget.addEventListener('visibilitychange', refresh);
-    windowTarget?.addEventListener?.('pageshow', refresh);
-    windowTarget?.addEventListener?.('pagehide', refresh);
+    initializationCount += 1;
+    if (render) renderDiagnostic(session, documentTarget);
+    publishDiagnosticGlobal(session, windowTarget);
+    ownedSession = session;
+    return session;
+  } catch (error) {
+    await runtime.detach();
+    cleanup();
+    throw error;
   }
-
-  return ownedSession;
 }
