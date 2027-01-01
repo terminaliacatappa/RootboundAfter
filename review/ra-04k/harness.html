@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RA-04K isolated recovery harness</title>
+<link rel="stylesheet" href="../../type.css">
+<link rel="stylesheet" href="../../camp.css">
+<link rel="stylesheet" href="../../battle.css">
+<link rel="stylesheet" href="../ra-04j/presenter.css">
+<link rel="stylesheet" href="./recovery.css">
+</head>
+<body class="ra-04k">
+<p id="status">Loading isolated recovery harness…</p>
+<details id="dev-tools">
+  <summary>Developer recovery controls</summary>
+  <div class="dev-grid" id="dev-grid"></div>
+</details>
+<div id="camp" hidden></div>
+<div id="battle" hidden></div>
+<div id="recovery" hidden></div>
+<script src="../../model.js"></script>
+<script src="../../birds/sprites.js"></script>
+<script src="../../birds/choice.js"></script>
+<script src="../../cast.js"></script>
+<script src="../../ketapang.js"></script>
+<script src="../../shore.js"></script>
+<script src="../../estate.js"></script>
+<script src="../../park.js"></script>
+<script src="../../battle.js"></script>
+<script src="../../camp.js"></script>
+<script type="module">
+  import { createMemoryStorage, createMemoryLocks } from '../ra-03f/helpers.mjs';
+  import { SAVE_KEY } from '../ra-03f/storage.mjs';
+  import { createIntegratedSession, HARNESS_STARTING_FOCUS } from './session.mjs';
+  import { applyScenario, fundedHarnessSave, occupyWriter, SCENARIO_IDS } from './scenarios.mjs';
+
+  const params = new URLSearchParams(location.search);
+  const startingFocus = params.has('focus') ? Number(params.get('focus')) : HARNESS_STARTING_FOCUS;
+  if (!Number.isInteger(startingFocus) || startingFocus < 0 || startingFocus > 5) {
+    throw new Error('Harness starting Focus fixture must be an explicit 0-5 integer');
+  }
+
+  const storage = createMemoryStorage({ [SAVE_KEY]: JSON.stringify(fundedHarnessSave()) });
+  const writes = [];
+  const guarded = {
+    getItem(key) { return storage.getItem(key); },
+    setItem(key, value) {
+      writes.push(key);
+      storage.setItem(key, value);
+    },
+  };
+  guarded.data = storage.data;
+  guarded.failGet = null;
+  guarded.failSet = null;
+  Object.defineProperty(guarded, 'failGet', {
+    get: () => storage.failGet,
+    set: (value) => { storage.failGet = value; },
+  });
+  Object.defineProperty(guarded, 'failSet', {
+    get: () => storage.failSet,
+    set: (value) => { storage.failSet = value; },
+  });
+  Object.defineProperty(guarded, 'failGetAfterSet', {
+    get: () => storage.failGetAfterSet,
+    set: (value) => { storage.failGetAfterSet = value; },
+  });
+
+  let locks = createMemoryLocks();
+  let session = null;
+  let otherWriter = null;
+  let background = null;
+  try { background = window.estate?.().toDataURL?.() ?? null; } catch {}
+
+  function refresh() {
+    if (!session) return;
+    const record = session.coordinator.current();
+    document.getElementById('status').textContent =
+      `Isolated harness · ${record.title} · writes ${writes.length} · disposable storage`;
+  }
+
+  async function boot({ rebuildLocks = locks, instanceId = 'ra04k-harness' } = {}) {
+    if (session) await session.destroy();
+    locks = rebuildLocks;
+    session = createIntegratedSession({
+      storage: guarded,
+      locks,
+      instanceId,
+      startingFocus,
+      createCamp: window.createCamp,
+      document,
+      window,
+      campRoot: document.getElementById('camp'),
+      battleRoot: document.getElementById('battle'),
+      recoveryRoot: document.getElementById('recovery'),
+      background,
+      reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true,
+    });
+    if (!document.hidden) await session.load();
+    else session.sync();
+    refresh();
+  }
+
+  async function runScenario(id) {
+    if (otherWriter) {
+      await otherWriter.detach();
+      otherWriter = null;
+    }
+    storage.failGet = null;
+    storage.failSet = null;
+    storage.failGetAfterSet = false;
+
+    if (id === 'suspend') {
+      if (session.runtime.getRuntimeStatus().suspended) await session.runtime.resume();
+      await session.runtime.suspend();
+      session.sync();
+      refresh();
+      return;
+    }
+    if (id === 'resume') {
+      await session.runtime.resume();
+      session.sync();
+      refresh();
+      return;
+    }
+
+    if (id === 'writer-conflict') {
+      if (session) await session.destroy();
+      locks = createMemoryLocks();
+      if (!storage.getItem(SAVE_KEY)) storage.setItem(SAVE_KEY, JSON.stringify(fundedHarnessSave()));
+      otherWriter = await occupyWriter({ storage: guarded, locks });
+      await boot({ rebuildLocks: locks, instanceId: 'ra04k-conflict' });
+      return;
+    }
+    if (id === 'missing-locks') {
+      await boot({ rebuildLocks: null, instanceId: 'ra04k-nolocks' });
+      return;
+    }
+
+    if (!['missing-save', 'malformed-save', 'future-save', 'interrupted-legacy', 'completed-report', 'inaccessible-storage'].includes(id)) {
+      storage.setItem(SAVE_KEY, JSON.stringify(fundedHarnessSave()));
+    }
+    await boot({ rebuildLocks: createMemoryLocks(), instanceId: 'ra04k-harness' });
+
+    const result = await applyScenario(id, {
+      storage,
+      runtime: session.runtime,
+      locks,
+      startingFocus,
+      holdOther(other) { otherWriter = other; },
+    });
+    if (result.reload) await session.runtime.reload();
+    if (session.camp) {
+      const state = session.runtime.getState();
+      if (state.save?.run || state.save?.report) session.camp.open('expedition');
+      else session.camp.open('camp');
+    }
+    session.sync();
+    refresh();
+  }
+
+  const labels = {
+    'missing-save': 'Missing save / first camp',
+    'idle-camp': 'Idle camp',
+    'active-expedition': 'Active expedition',
+    'interrupted-legacy': 'Interrupted legacy encounter',
+    'resumable-battle': 'Resumable battle',
+    'pending-result': 'Pending battle result',
+    'completed-report': 'Completed expedition report',
+    'confirmed-failure': 'Confirmed save failure',
+    'uncertain-outcome': 'Uncertain save outcome',
+    'writer-conflict': 'Writer conflict',
+    'missing-locks': 'Unavailable write safety',
+    'inaccessible-storage': 'Inaccessible storage',
+    'malformed-save': 'Damaged save',
+    'future-save': 'Newer save',
+    suspend: 'Suspend application',
+    resume: 'Resume application',
+  };
+  const grid = document.getElementById('dev-grid');
+  for (const id of SCENARIO_IDS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.scenario = id;
+    button.textContent = labels[id] ?? id;
+    button.addEventListener('click', () => { void runScenario(id); });
+    grid.appendChild(button);
+  }
+
+  try {
+    const res = await fetch('../../freddie.glb');
+    if (res.ok) window.prepareActors(await res.arrayBuffer());
+  } catch {}
+
+  await boot();
+  document.getElementById('camp').addEventListener('click', () => setTimeout(() => {
+    session?.sync();
+    refresh();
+  }, 40));
+  document.getElementById('recovery').addEventListener('click', () => setTimeout(refresh, 40));
+  document.getElementById('battle').addEventListener('click', () => setTimeout(() => {
+    session?.sync();
+    refresh();
+  }, 80));
+
+  window.RA04KHarness = {
+    get session() { return session; },
+    get runtime() { return session?.runtime; },
+    get camp() { return session?.camp; },
+    get presenter() { return session?.presenter; },
+    get coordinator() { return session?.coordinator; },
+    storage,
+    writes,
+    refresh,
+    startingFocus,
+    runScenario,
+    boot,
+  };
+</script>
+</body>
+</html>
