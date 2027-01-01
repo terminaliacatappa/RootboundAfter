@@ -1,0 +1,512 @@
+// Rootbound After - RA-03F storage and recovery controller.
+// Connects approved combat, checkpoint validation and settlement modules.
+// Never mutates caller objects, never auto-settles, never auto-restarts,
+// never defaults Focus, and never exposes an uncommitted gameplay result.
+
+import { validateCheckpoint } from '../ra-03d/checkpoint.mjs';
+import { createBattleCheckpoint, resolveAction, chooseEnemyIntent } from '../ra-03e/combat.mjs';
+import { settleResult } from '../ra-03c/settlement.mjs';
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function isNonBlankString(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isCount(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function clone(value) {
+  return value == null ? value : structuredClone(value);
+}
+
+function reply(status, extra = {}) {
+  return {
+    status,
+    reason: extra.reason ?? null,
+    mode: extra.mode ?? null,
+    save: extra.save === undefined ? null : clone(extra.save),
+    events: extra.events ?? [],
+    intent: extra.intent ?? null,
+    paused: extra.paused === true,
+    halted: extra.halted === true,
+    writer: extra.writer ?? null,
+    rev: extra.rev ?? (extra.save && isCount(extra.save.rev) ? extra.save.rev : extra.save ? 0 : null),
+    read: extra.read ?? null,
+  };
+}
+
+function receiptsOf(save) {
+  return Array.isArray(save?.settlementReceipts) ? save.settlementReceipts : [];
+}
+
+function encounterPaid(save, runId, step) {
+  if (!isNonBlankString(runId) || !isCount(step)) return false;
+  return receiptsOf(save).some((receipt) => {
+    if (!isPlainObject(receipt) || receipt.runId !== runId) return false;
+    const match = /:s(0|[1-9]\d*):b(0|[1-9]\d*)$/.exec(receipt.encounterKey ?? '');
+    return !!match && Number(match[1]) === step;
+  });
+}
+
+function livingEntrants(run) {
+  return Array.isArray(run?.party) ? run.party.filter((member) => member && member.hp > 0) : [];
+}
+
+function verifyBoundary(save) {
+  const run = save?.run;
+  if (!isPlainObject(run) || !isNonBlankString(run.id) || !isCount(run.step) || !isCount(run.branch)) {
+    return { ok: false, reason: 'boundary-unverified' };
+  }
+  const stop = run.stops?.[run.step]?.[run.branch];
+  const boundary = run.battleStart;
+  if (!isPlainObject(stop) || !Array.isArray(stop.enemies) || !isPlainObject(boundary)) {
+    return { ok: false, reason: 'boundary-unverified' };
+  }
+  const key = `${run.id}:s${run.step}:b${run.branch}`;
+  if (boundary.encounterKey !== key || boundary.step !== run.step || boundary.branch !== run.branch) {
+    return { ok: false, reason: 'contradictory-boundary' };
+  }
+  if (!isCount(boundary.attempt) || boundary.attempt < 1) {
+    return { ok: false, reason: 'contradictory-boundary' };
+  }
+  if (boundary.initialCheckpointId !== `${key}:a${boundary.attempt}:c0`) {
+    return { ok: false, reason: 'contradictory-boundary' };
+  }
+  if (!Array.isArray(boundary.enemies) || boundary.enemies.length !== stop.enemies.length) {
+    return { ok: false, reason: 'contradictory-boundary' };
+  }
+  for (let i = 0; i < stop.enemies.length; i++) {
+    const enemy = boundary.enemies[i];
+    if (!isPlainObject(enemy) || enemy.slot !== 4 + i || enemy.kind !== stop.enemies[i]) {
+      return { ok: false, reason: 'contradictory-boundary' };
+    }
+  }
+  const entrants = livingEntrants(run);
+  if (!Array.isArray(boundary.partyEntry) || boundary.partyEntry.length !== entrants.length) {
+    return { ok: false, reason: 'contradictory-boundary' };
+  }
+  for (let i = 0; i < entrants.length; i++) {
+    const entry = boundary.partyEntry[i];
+    const member = entrants[i];
+    if (!isPlainObject(entry) || entry.slot !== i || entry.residentId !== member.id || entry.hp !== member.hp) {
+      return { ok: false, reason: 'contradictory-boundary' };
+    }
+  }
+  if (encounterPaid(save, run.id, run.step)) {
+    return { ok: false, reason: 'encounter-already-settled' };
+  }
+  return { ok: true, reason: null, boundary };
+}
+
+function isLegacyRun(run) {
+  return isPlainObject(run) && (!Object.prototype.hasOwnProperty.call(run, 'id') || run.id === undefined);
+}
+
+function battleStop(run, branch) {
+  if (!isPlainObject(run) || !Array.isArray(run.stops) || !isCount(run.step) || run.step >= run.stops.length) {
+    return null;
+  }
+  const fork = run.stops[run.step];
+  if (!Array.isArray(fork) || !isCount(branch) || branch >= fork.length) return null;
+  const stop = fork[branch];
+  if (!isPlainObject(stop) || !Array.isArray(stop.enemies) || stop.enemies.length === 0) return null;
+  return stop;
+}
+
+function requestFromSave(save) {
+  const run = save?.run;
+  const cp = run?.checkpoint;
+  if (!isPlainObject(run) || !isPlainObject(cp) || !isPlainObject(cp.result) || !isPlainObject(cp.encounter)) {
+    return null;
+  }
+  return {
+    runId: run.id,
+    step: run.step,
+    branch: run.branch,
+    attempt: cp.encounter.attempt,
+    checkpointId: cp.id,
+    resultId: cp.result.resultId,
+  };
+}
+
+/**
+ * @param {object} options
+ * @param {ReturnType<import('./storage.mjs').createSaveStore>} options.store
+ * @param {() => string} options.createRunId
+ */
+export function createRecoveryController({ store, createRunId } = {}) {
+  if (!store || typeof store.read !== 'function' || typeof store.commit !== 'function') {
+    throw new TypeError('store is required');
+  }
+  if (typeof createRunId !== 'function') {
+    throw new TypeError('createRunId is required');
+  }
+
+  let committed = null;
+  let mode = null;
+  let readInfo = null;
+  let paused = false;
+  let halted = false;
+  let lastEvents = [];
+  let loaded = false;
+
+  function writerState() {
+    return store.getStatus?.().writer ?? null;
+  }
+
+  function snapshot(status, reason, extra = {}) {
+    return reply(status, {
+      reason,
+      mode,
+      save: committed,
+      events: extra.events ?? [],
+      intent: extra.intent ?? null,
+      paused,
+      halted,
+      writer: writerState(),
+      rev: committed ? (isCount(committed.rev) ? committed.rev : 0) : (readInfo?.rev ?? null),
+      read: readInfo,
+      ...extra,
+    });
+  }
+
+  function classifyRead(result) {
+    readInfo = result;
+    if (result.status === 'missing') {
+      committed = null;
+      mode = null;
+      return snapshot('missing', 'missing-save');
+    }
+    if (result.status === 'malformed') {
+      committed = null;
+      mode = 'blocked';
+      return snapshot('blocked', result.reason ?? 'malformed-json');
+    }
+    if (result.status === 'invalid') {
+      committed = null;
+      mode = 'blocked';
+      return snapshot('blocked', result.reason ?? 'camp-structure-invalid');
+    }
+    if (result.status === 'inaccessible') {
+      committed = null;
+      mode = 'blocked';
+      return snapshot('blocked', result.reason ?? 'storage-inaccessible');
+    }
+    if (result.status === 'future') {
+      committed = clone(result.save);
+      mode = 'future';
+      return snapshot('future', result.reason ?? 'checkpoint-version-unsupported');
+    }
+    if (result.status === 'conflict') {
+      committed = result.save ? clone(result.save) : committed;
+      mode = 'blocked';
+      return snapshot('blocked', 'writer-conflict');
+    }
+
+    const save = result.save;
+    const checked = validateCheckpoint(save);
+    committed = clone(save);
+    if (checked.mode === 'future') {
+      mode = 'future';
+      return snapshot('future', checked.reason ?? 'checkpoint-version-unsupported');
+    }
+    mode = checked.mode;
+    if (checked.mode === 'blocked') return snapshot('blocked', checked.reason ?? 'blocked');
+    if (checked.mode === 'retry') return snapshot('retry', checked.reason ?? 'retry');
+    return snapshot('ok', null);
+  }
+
+  function mutationGuard() {
+    if (!loaded) return snapshot('rejected', 'not-loaded');
+    if (halted) return snapshot('halted', 'reload-required');
+    if (paused) return snapshot('paused', 'save-failed');
+    const status = store.getStatus?.();
+    if (!status?.canWrite) {
+      return snapshot('rejected', status?.writer === 'unsupported' ? 'web-locks-unavailable' : 'writer-not-owned');
+    }
+    if (mode === 'future') return snapshot('future', 'future-save-protected');
+    if (mode === 'blocked' || committed == null) return snapshot('blocked', readInfo?.reason ?? 'blocked');
+    return null;
+  }
+
+  async function persist(proposed) {
+    const expected = readInfo?.status === 'missing'
+      ? { missing: true, rev: 0, save: null, status: 'missing' }
+      : { rev: readInfo?.rev ?? (committed ? (isCount(committed.rev) ? committed.rev : 0) : 0), save: committed };
+    const result = await store.commit(expected, proposed);
+    if (result.status === 'committed') {
+      committed = clone(result.save);
+      readInfo = {
+        status: 'ok',
+        save: clone(result.save),
+        rev: result.rev,
+        reason: null,
+      };
+      paused = false;
+      halted = false;
+      const checked = validateCheckpoint(committed);
+      mode = checked.mode === 'future' ? 'future' : checked.mode;
+      return { ok: true, result };
+    }
+    if (result.uncertain || result.status === 'uncertain' || result.status === 'halted') {
+      halted = true;
+      paused = true;
+      return { ok: false, result, halt: true };
+    }
+    paused = true;
+    return { ok: false, result, halt: false };
+  }
+
+  function persistFailure(outcome) {
+    const reason = outcome.result?.reason ?? 'save-failed';
+    if (outcome.halt) return snapshot('halted', reason);
+    return snapshot('paused', reason);
+  }
+
+  async function load() {
+    lastEvents = [];
+    paused = false;
+    const acquired = await store.acquireWriter();
+    const result = typeof store.reload === 'function' ? store.reload() : store.read();
+    loaded = true;
+    if (store.getStatus?.().halted) halted = true;
+    else halted = false;
+    const classified = classifyRead(result);
+    classified.acquire = {
+      status: acquired.status,
+      reason: acquired.reason ?? null,
+      sessionId: acquired.sessionId ?? null,
+    };
+    return classified;
+  }
+
+  function assignRunId(run) {
+    if (isNonBlankString(run.id)) return { ok: true, id: run.id };
+    let id;
+    try {
+      id = createRunId();
+    } catch {
+      return { ok: false, reason: 'run-id-generation-failed' };
+    }
+    if (!isNonBlankString(id)) return { ok: false, reason: 'run-id-invalid' };
+    run.id = id;
+    return { ok: true, id };
+  }
+
+  async function startBattle(options) {
+    const blocked = mutationGuard();
+    if (blocked) return blocked;
+    if (mode !== 'route') return snapshot('rejected', 'mode-not-route');
+    if (!isPlainObject(options)) return snapshot('invalid', 'options-malformed');
+    if (options.focus === undefined) return snapshot('invalid', 'focus-required');
+    if (!isCount(options.branch)) return snapshot('invalid', 'branch-required');
+    if (options.step !== undefined && options.step !== committed.run.step) {
+      return snapshot('stale', 'step-mismatch');
+    }
+    if (!battleStop(committed.run, options.branch)) return snapshot('invalid', 'branch-not-battle');
+
+    const proposed = clone(committed);
+    const assigned = assignRunId(proposed.run);
+    if (!assigned.ok) return snapshot('invalid', assigned.reason);
+    proposed.run.branch = options.branch;
+    const created = createBattleCheckpoint(proposed.run, { focus: options.focus });
+    if (created.status !== 'created') return snapshot('invalid', created.reason ?? 'checkpoint-create-failed');
+    proposed.run = created.run;
+    const checked = validateCheckpoint(proposed);
+    if (!checked.valid || checked.mode !== 'resume') {
+      return snapshot('invalid', checked.reason ?? 'proposed-invalid');
+    }
+
+    const outcome = await persist(proposed);
+    if (!outcome.ok) return persistFailure(outcome);
+    lastEvents = [];
+    return snapshot('ok', null, { events: [] });
+  }
+
+  async function retryBattle(options) {
+    const blocked = mutationGuard();
+    if (blocked) return blocked;
+    if (mode !== 'retry') return snapshot('rejected', 'mode-not-retry');
+    if (!isPlainObject(options)) return snapshot('invalid', 'options-malformed');
+    if (options.focus === undefined) return snapshot('invalid', 'focus-required');
+
+    const current = committed;
+    const run = current.run;
+    const proposed = clone(current);
+
+    if (isLegacyRun(run)) {
+      if (!isCount(options.branch)) return snapshot('invalid', 'branch-required');
+      if (!battleStop(run, options.branch)) return snapshot('invalid', 'branch-not-battle');
+      const assigned = assignRunId(proposed.run);
+      if (!assigned.ok) return snapshot('invalid', assigned.reason);
+      proposed.run.branch = options.branch;
+      // RA-03E nextAttempt treats pending:true without battleStart as a retry and
+      // then reads battleStart.attempt. Clear pending on the clone only.
+      proposed.run.pending = false;
+      proposed.run.checkpoint = null;
+      proposed.run.battleStart = null;
+    } else {
+      const verified = verifyBoundary(current);
+      if (!verified.ok) return snapshot('blocked', verified.reason);
+      if (options.branch !== undefined && options.branch !== run.branch) {
+        return snapshot('invalid', 'branch-mismatch');
+      }
+      if (options.step !== undefined && options.step !== run.step) {
+        return snapshot('stale', 'step-mismatch');
+      }
+      proposed.run.checkpoint = null;
+    }
+
+    const created = createBattleCheckpoint(proposed.run, { focus: options.focus });
+    if (created.status !== 'created') return snapshot('invalid', created.reason ?? 'checkpoint-create-failed');
+    proposed.run = created.run;
+
+    if (!isLegacyRun(run)) {
+      if (proposed.run.battleStart.attempt !== run.battleStart.attempt + 1) {
+        return snapshot('invalid', 'attempt-not-incremented');
+      }
+      if (proposed.run.checkpoint.id === run.battleStart.initialCheckpointId
+        || (run.checkpoint && proposed.run.checkpoint.id === run.checkpoint.id)) {
+        return snapshot('invalid', 'checkpoint-identity-reused');
+      }
+    }
+
+    const checked = validateCheckpoint(proposed);
+    if (!checked.valid || checked.mode !== 'resume') {
+      return snapshot('invalid', checked.reason ?? 'proposed-invalid');
+    }
+
+    const outcome = await persist(proposed);
+    if (!outcome.ok) return persistFailure(outcome);
+    lastEvents = [];
+    return snapshot('ok', null);
+  }
+
+  async function confirmAction(intent) {
+    const blocked = mutationGuard();
+    if (blocked) return blocked;
+    if (mode !== 'resume') return snapshot('rejected', 'mode-not-resume');
+    if (!isPlainObject(intent)) return snapshot('invalid', 'intent-malformed');
+
+    const cp = committed.run?.checkpoint;
+    if (!isPlainObject(cp)) return snapshot('invalid', 'checkpoint-missing');
+    const checkpointId = intent.checkpointId ?? intent.baseCheckpointId;
+    const seq = intent.seq ?? intent.baseSequence;
+    if (checkpointId !== cp.id || seq !== cp.seq) return snapshot('stale', 'intent-stale');
+
+    const resolved = resolveAction(clone(committed), clone(intent));
+    if (resolved.status === 'stale') return snapshot('stale', resolved.reason ?? 'intent-stale');
+    if (resolved.status !== 'resolved') return snapshot('invalid', resolved.reason ?? 'action-invalid');
+
+    const checked = validateCheckpoint(resolved.save);
+    if (!checked.valid || (checked.mode !== 'resume' && checked.mode !== 'settle')) {
+      return snapshot('invalid', checked.reason ?? 'proposed-invalid');
+    }
+
+    const outcome = await persist(resolved.save);
+    if (!outcome.ok) return persistFailure(outcome);
+    lastEvents = clone(committed.run?.checkpoint?.lastAction?.events ?? []);
+    return snapshot('ok', null, { events: lastEvents });
+  }
+
+  function prepareEnemyIntent() {
+    if (!loaded) return snapshot('rejected', 'not-loaded');
+    if (halted) return snapshot('halted', 'reload-required');
+    if (mode !== 'resume') return snapshot('rejected', 'mode-not-resume');
+    const chosen = chooseEnemyIntent(clone(committed));
+    if (chosen.status !== 'ready') return snapshot('invalid', chosen.reason ?? 'enemy-intent-unavailable');
+    return snapshot('ok', null, { intent: clone(chosen.intent) });
+  }
+
+  async function acknowledgeResult(request) {
+    const blocked = mutationGuard();
+    if (blocked) return blocked;
+    if (mode !== 'settle') return snapshot('rejected', 'mode-not-settle');
+    if (!isPlainObject(request)) return snapshot('invalid', 'acknowledgement-required');
+
+    const expected = requestFromSave(committed);
+    if (!expected) return snapshot('invalid', 'result-unreadable');
+    for (const key of ['runId', 'step', 'branch', 'attempt', 'checkpointId', 'resultId']) {
+      if (request[key] !== expected[key]) return snapshot('stale', 'result-identity-mismatch');
+    }
+
+    const checked = validateCheckpoint(committed);
+    if (!checked.valid || checked.mode !== 'settle') {
+      return snapshot('invalid', checked.reason ?? 'pending-result-invalid');
+    }
+
+    const settled = settleResult(clone(committed), clone(request));
+    if (settled.status === 'already-settled') return snapshot('rejected', 'already-settled');
+    if (settled.status === 'stale') return snapshot('stale', settled.reason ?? 'settlement-stale');
+    if (settled.status !== 'committed') return snapshot('invalid', settled.reason ?? 'settlement-invalid');
+
+    const after = validateCheckpoint(settled.save);
+    if (after.mode !== 'idle' && after.mode !== 'route') {
+      return snapshot('invalid', after.reason ?? 'settlement-output-invalid');
+    }
+
+    const outcome = await persist(settled.save);
+    if (!outcome.ok) return persistFailure(outcome);
+    lastEvents = [];
+    return snapshot('ok', settled.reason);
+  }
+
+  async function suspend() {
+    lastEvents = [];
+    if (typeof store.suspend === 'function') await store.suspend();
+    else await store.releaseWriter();
+    return snapshot(loaded ? (mode === 'blocked' ? 'blocked' : 'ok') : 'rejected', loaded ? null : 'not-loaded');
+  }
+
+  async function resume() {
+    return load();
+  }
+
+  async function retrySave() {
+    if (halted) return snapshot('halted', 'reload-required');
+    paused = false;
+    return snapshot(loaded ? 'ok' : 'rejected', loaded ? null : 'not-loaded');
+  }
+
+  function getState() {
+    return snapshot(loaded ? (halted ? 'halted' : paused ? 'paused' : (mode ?? 'missing')) : 'unloaded', null, {
+      events: [],
+    });
+  }
+
+  async function handleVisibility(state) {
+    if (state === 'hidden') return suspend();
+    if (state === 'visible') return resume();
+    return getState();
+  }
+
+  async function handlePageHide() {
+    return suspend();
+  }
+
+  async function handlePageShow() {
+    return resume();
+  }
+
+  return {
+    load,
+    startBattle,
+    retryBattle,
+    confirmAction,
+    prepareEnemyIntent,
+    acknowledgeResult,
+    suspend,
+    resume,
+    retrySave,
+    getState,
+    handleVisibility,
+    handlePageHide,
+    handlePageShow,
+  };
+}
