@@ -25,6 +25,44 @@ Approved modules referenced here:
 
 ---
 
+## Review decisions
+
+These decisions supersede conflicting proposals below. The eight patches are
+development checkpoints. Only the bootstrap is cleared for implementation now.
+
+- RA-04B loads the reviewed production exports directly through a single
+  dynamic import from classic play/game.js after the preview early return.
+  Use a small play/boot-modules.mjs entry. Await the import before normal camp
+  creation. Route failures to visible startup error handling. No polling,
+  global event race, duplicate runtime copies, writer acquisition or new saves.
+  Serve only the explicit runtime dependency graph in a future playtest build.
+- Before activating persistence, add one controller-owned path for noncombat
+  mutations. UI code must never commit directly. Reuse the controller's writer,
+  expected snapshot, revision, generation, busy guard and failure handling.
+  Require the rendered revision and generation for delayed inputs. A missing key
+  permits an in-memory initial camp and first write on explicit mutation only.
+  A storage access exception is not a missing key. No ordinary edits while
+  retry, resume, settle, blocked or future is active.
+- Build and test the new writer, lifecycle, recovery views and expedition
+  adapter together behind an inactive integration path. Activate them as a
+  unit. Never mix old and new writers on one save. Test only with disposable
+  isolated origins. Never open modern saves with an older writable build on
+  rollback. Reacquire on visible restore, invalidate timers on suspension,
+  and keep preview free of camp access.
+- Keep retreat at half and noncombat clear at full value, rounded down per
+  material. Keep original party eligibility filtering on all terminal returns
+  in the same durable write. Preserve residents and active party snapshots.
+- Assign the run ID in the first successful battle-start write. Legacy retries
+  show the saved fork and require an explicit battle choice. Never guess the
+  old branch. Modern retries use the verified boundary only.
+- Starting Focus and retention await owner choice. Retention requires copying
+  personal Focus by resident ID during intermediate settlement in the same
+  write, including handling downed and later revived members. A resumed battle
+  always uses saved Focus. No tutorial changes.
+- Test bootstrap under HTTP, including slow or failed module loading, preview,
+  creator handoff, tutorial and existing park saves. Keep all 227 module tests
+  passing. Browser and device cases below are acceptance criteria, not results.
+
 ## 1. Entry points and module loading
 
 ### Playable entry points
@@ -353,7 +391,7 @@ previous committed checkpoint on screen.
 ### Personal Focus display, 0 to 5
 
 Current Focus UI is four diamonds for the shared pool (`battle.js` lines
-289–292; `battle.css` lines 44–47). Expedition UI needs five states per
+289–292; `battle.css` lines 44–47). Expedition UI needs five diamonds per
 party member.
 
 Use the existing diamond marks. Do not add artwork.
