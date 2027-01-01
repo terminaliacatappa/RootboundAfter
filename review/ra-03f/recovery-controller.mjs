@@ -234,7 +234,7 @@ function ordinaryCampProtection(base, proposed, { creating }) {
  *   Optional override of the camp.js cats-and-visitor eligibility rule.
  */
 export function createRecoveryController({
-  arena,
+  arena,recordResidentEvents,
   store,
   createRunId,
   createInitialCamp,
@@ -368,7 +368,8 @@ export function createRecoveryController({
     writing = true;
     let result;
     try {
-      result = await store.commit({...expected,sessionId:session}, proposed);
+      const next=recordResidentEvents ? recordResidentEvents(committed,proposed) : proposed;
+      result = await store.commit({...expected,sessionId:session}, next);
     } finally {
       if (generation === token) writing = false;
     }

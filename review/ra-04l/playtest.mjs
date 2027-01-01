@@ -1,3 +1,4 @@
+import {remember} from '../ra-06d/memories.mjs';
 // RA-04L player-facing Serapong playtest boot.
 // Reuses the approved RA-04K integrated session. Storage and locks are injected
 // wrappers. Starting Focus 1 is a playtest-only fixture.
@@ -52,7 +53,7 @@ export function createPlaytestSession({
   const storage = createPlaytestStorage(backend);
   const isolatedLocks = locks == null ? locks : createPlaytestLocks(locks);
   const session = createIntegratedSession({
-    arena,createPresenter,
+    arena,createPresenter,recordResidentEvents:arena?remember:undefined,
     storage,
     locks: isolatedLocks,
     instanceId,

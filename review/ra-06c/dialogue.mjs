@@ -1,3 +1,4 @@
+import {recollections} from '../ra-06d/memories.mjs';
 import {isEligiblePartyMember} from '../ra-04e/camp.mjs';
 
 const voices={
@@ -30,8 +31,12 @@ export function conversation(actor,save,now,visit=0){
   if(save?.run)trail='The trail party is still out. I’ll keep an ear open for them.';
   else if(last?.terminal&&last.outcome==='defeat')trail='I’m glad everyone made it home. The trail can wait a little.';
   else if(save?.wins)trail='They say you got past the banyan. How did you dodge all those roots?';
-  const speech=[first,lines[visit%2],trail,lines[(visit+1)%2]].filter(Boolean);
-  return {status,speech,party:!job&&!save?.run&&isEligiblePartyMember(id),
+  const memory=recollections(save,id);
+  const personal=memory.speech;
+  const greeting=visit%2===0?personal[0]:null;
+  const speech=[...new Set([first,greeting,lines[visit%2],...personal,
+    save?.run||!save?.residentMemories?.[id]?trail:null,lines[(visit+1)%2]].filter(Boolean))];
+  return {status,speech,memory,party:!job&&!save?.run&&isEligiblePartyMember(id),
     manage:ready?'Collect supplies':job?'Check job':'Jobs & training'};
 }
 

@@ -230,7 +230,7 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
     cat.update({...catDefault,...player.design});
     const save=getSave();
     details=settlementDetails(save);
-    residents=village.sync(camp.getResidents(),save?.run);
+    residents=village.sync(camp.getResidents(),save?.run,save?.residentMemories);
     hint.textContent=residents.length?'Drag to walk · Tap a resident or sign':'Drag to walk · Tap a sign to visit';
     for(const resident of residents)resident.draw=(c,a,b)=>drawResident(c,resident,a,b);
     last=0;animation=requestAnimationFrame(frame);

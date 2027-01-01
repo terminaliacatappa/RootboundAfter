@@ -59,7 +59,7 @@ function actorSide(save) {
  * @param {() => Promise<string>|string} [options.chooseBird]
  */
 export function createCampRuntime({
-  arena,
+  arena,recordResidentEvents,
   storage,
   locks,
   instanceId,
@@ -83,7 +83,7 @@ export function createCampRuntime({
   const builders = createCampBuilders({ random, now, hero: bindHero(hero) });
   const commands = createCampCommands({ now: builders.now });
   const controller = createRecoveryController({
-    arena,
+    arena,recordResidentEvents,
     store,
     createRunId: typeof createRunId === 'function' ? createRunId : defaultRunIdFactory(instanceId),
     createInitialCamp: builders.createInitialCamp,

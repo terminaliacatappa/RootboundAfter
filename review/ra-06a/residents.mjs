@@ -1,3 +1,4 @@
+import {personality} from '../ra-06d/memories.mjs';
 // A view of camp life. Positions and animation phases never enter the save.
 const homes={
   kaya:[191,281],pip:[311,275],kopi:[173,327],sage:[297,338],
@@ -23,7 +24,7 @@ export function residentsAtHome(units,run){
 
 export function createResidents(move){
   let actors=[];
-  function sync(units,run){
+  function sync(units,run,memories){
     const old=new Map(actors.map(a=>[a.unit.id,a]));
     const slots={wood:0,fibre:0,seed:0};
     actors=residentsAtHome(units,run).map((unit,i)=>{
@@ -32,6 +33,7 @@ export function createResidents(move){
       const a=old.get(unit.id)??{x,y,dir:x<249?1:-1,n,phase:n%11,index:n%5,
         mode:'idle',wait:.5+(n%17)*.12,turn:0,greet:0,near:false,label:0};
       a.unit=unit;
+      a.traits=personality(unit.id,memories?.[unit.id]);
       const resource=unit.job?.resource;
       if(Object.hasOwn(jobs,resource)){
         const [cx,cy]=jobs[resource],slot=slots[resource]++;
@@ -52,7 +54,7 @@ export function createResidents(move){
       a.phase+=dt;
       a.label=Math.max(0,a.label-dt);
       const d=distance(a,player);
-      if(!a.near&&d<48&&!a.work){a.greet=1.3;a.near=true}
+      if(!a.near&&d<48&&!a.work){a.greet=a.traits.greeting;a.near=true}
       if(d>68)a.near=false;
       a.greet=Math.max(0,a.greet-dt);
       if(a.greet>0&&!a.work){
@@ -62,7 +64,7 @@ export function createResidents(move){
       if(a===approach||a.chatting)continue;
       if(a.mode==='walk'){
         const dx=a.tx-a.x,dy=a.ty-a.y,len=Math.hypot(dx,dy);
-        const speed=(a.unit.species==='otter'?33:26)+a.n%11;
+        const speed=a.traits.speed;
         const k=Math.min(1,dt*speed/(len||1));
         let u=dx*k,v=dy*k;
         // Yield to traffic without changing the player's movement.
@@ -78,7 +80,7 @@ export function createResidents(move){
         a.travel=(a.travel||0)+dt;
         if(len<3||a.travel>10){
           a.travel=0;a.turn++;
-          a.mode=a.work?'work':(a.turn+a.n)%3===0?'rest':'idle';
+          a.mode=a.work?'work':(a.turn+a.n)%a.traits.restEvery===0?'rest':'idle';
           a.wait=(a.mode==='rest'?5:1.6)+(a.turn*7+a.n)%13*.19;
           a.dir=a.x<249?1:-1;
         }
