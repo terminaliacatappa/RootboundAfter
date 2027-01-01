@@ -11,3 +11,5 @@ Next work should preserve stepPatrol → stepScout → stepTrail. Prioritize sol
 - RA-07F landed at 3e102e8. RA-07G adds a run wrapper, two provisional exits, item-based extraction, defeat reports and a snapshot codec. Next add isolated save/reload integration, lifecycle and writer handling without touching campaign data. Keep run.result authoritative over field.mode. See ra-07g/notes.md.
 
 - RA-07G landed at 9e80606. RA-07H adds an isolated session and explicit lifecycle integration. See ra-07h/notes.md. No campaign access or renderer activation. Next consolidate the morning handoff and provide a stable reproducible opt-in departure fixture for renderer integration. Keep production untouched.
+
+- RA-07H landed at 5ea2387. RA-07I adds the two-character field integration entry, distinct skill and Guard controls and paused tactic commits. See review/ra-07i/README.md for the morning handoff. Renderer branch remains separate.

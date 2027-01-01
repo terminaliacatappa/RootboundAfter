@@ -1,3 +1,4 @@
+import {TACTIC_IDS,setCompanionTactic} from '../ra-05e/arena.mjs';
 import {startRun,tickRun,changeStance,exitOptions,confirmExit} from '../ra-07g/expedition.mjs';
 import {encodeRun,decodeRun} from '../ra-07g/checkpoint.mjs';
 import {canonicalSave} from '../ra-03f/storage.mjs';
@@ -160,6 +161,14 @@ export function createFieldSession({config,blocks,storage,locks,mapVersion}){
     if(!valid(t)||status!=='paused')return view([],'unavailable');
     return commit(changeStance(run,id,value),[],'paused');
   }
+  function tactic(t,id,preset){
+    if(!valid(t)||status!=='paused'||!TACTIC_IDS.includes(preset))return view([],'unavailable');
+    const f=run.field;
+    if(!f.party.some(a=>a.id===id&&a.hp>0&&id!==f.playerId))return view([],'unavailable');
+    const arena=f.arena?setCompanionTactic(f.arena,id,preset):null;
+    const field={...f,arena,party:arena?.party??f.party,tactics:{...f.tactics,[id]:preset}};
+    return commit({...run,seq:run.seq+1,field},[],'paused');
+  }
   function retry(t){
     if(!valid(t)||status!=='failed'||!pending)return view([],'unavailable');
     return commit(pending,[],'paused');
@@ -197,5 +206,5 @@ export function createFieldSession({config,blocks,storage,locks,mapVersion}){
     };
     return detach;
   }
-  return {key,open,begin,resume,tick,pause,options,leave,stance,retry,suspend,attach,getState:()=>view()};
+  return {key,open,begin,resume,tick,pause,options,leave,stance,tactic,retry,suspend,attach,getState:()=>view()};
 }
