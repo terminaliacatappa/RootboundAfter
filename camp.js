@@ -79,12 +79,32 @@ function resolveRuntime(runtime,adapter){
    throw Error('Camp runtime adapter is incomplete');
  return bound
 }
-window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={}){
+function expeditionRuntimeReady(bound){
+ return !!(bound
+  &&typeof bound.depart==='function'
+  &&typeof bound.visitRouteStop==='function'
+  &&typeof bound.retreat==='function'
+  &&typeof bound.dismissReport==='function'
+  &&typeof bound.startBattle==='function'
+  &&typeof bound.retryBattle==='function'
+  &&typeof bound.acknowledgeResult==='function')
+}
+function resultIdentity(save){
+ const run=save?.run,cp=run?.checkpoint,result=cp?.result;
+ if(!run||!cp||!result)return null;
+ if(run.id==null||run.step==null||run.branch==null||cp.encounter?.attempt==null||cp.id==null||result.resultId==null)return null;
+ return {runId:run.id,step:run.step,branch:run.branch,attempt:cp.encounter.attempt,checkpointId:cp.id,resultId:result.resultId}
+}
+window.createCamp=function(options={}){
+ const {root,hero,battle,refresh=()=>{},runtime,adapter,combat,startingFocus}=options;
  const bound=resolveRuntime(runtime,adapter);
+ // RA-04H injected camps omit startingFocus and combat, and keep expedition
+ // writes guarded. RA-04I connects those writes when either extra is supplied.
+ const expeditionBound=expeditionRuntimeReady(bound)&&(Object.hasOwn(options,'startingFocus')||!!combat);
  let s,saveReadable=true,snapshotView=null,presentation=null,renderedGeneration,renderedRev;
  if(!bound)s=load();
  const lifetime=bound?new AbortController():null;
- let birdChoice=null;
+ let birdChoice=null,combatHandoff=null;
  let section='camp',selected='hero',source='roster',message='',saving=true,dead=false,busy=false,timer;
  root.classList.add('cp-overlay');root.hidden=true;
  const unlocked=id=>!!s.units[id];
@@ -149,16 +169,76 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
    if(!Number.isFinite(generation)||!Number.isFinite(revision))return null;
    return {generation,rev:revision}
  }
+ function canWrite(){
+   if(!bound)return true;
+   if(dead||!saveReadable)return false;
+   if(presentation?.reloadRequired||presentation?.pause||presentation?.readOnly)return false;
+   if(presentation?.screen==='suspended'||snapshotView?.suspended)return false;
+   return presentation?.writable!==false
+ }
  function canMutate(){
    if(!bound)return true;
-   if(dead||!saveReadable||s.run?.pending||['resume','retry','settle'].includes(snapshotView.mode))return false;
-   if(presentation?.reloadRequired||presentation?.pause||presentation?.readOnly)return false;
-   return presentation?.writable!==false
+   if(!canWrite()||s.run?.pending||['resume','retry','settle'].includes(snapshotView.mode))return false;
+   return true
  }
  function actionName(act){return String(act||'').split(':')[0]}
  function expeditionWrite(act){
    const name=actionName(act);
-   return name==='depart'||name==='route'||name==='retreat'||name==='again'
+   return name==='depart'||name==='route'||name==='retreat'||name==='again'||name==='retry'||name==='resume'||name==='ack'
+ }
+ function resolveStartingFocus(context){
+   if(startingFocus===undefined||startingFocus===null)return undefined;
+   let value=startingFocus;
+   if(typeof startingFocus==='function'){
+     try{value=startingFocus(context)}catch{return undefined}
+   }
+   if(value&&typeof value.then==='function'){value.then(()=>{},()=>{});return undefined}
+   return value
+ }
+ function focusReady(context){
+   return resolveStartingFocus(context)!==undefined
+ }
+ function canDepart(){
+   return expeditionBound&&canWrite()&&!s.run&&snapshotView?.mode!=='retry'&&snapshotView?.mode!=='resume'&&snapshotView?.mode!=='settle'
+ }
+ function canVisitRoute(){
+   return expeditionBound&&canWrite()&&snapshotView?.mode==='route'&&s.run&&s.run.pending!==true
+ }
+ function canRetreat(){
+   return expeditionBound&&canWrite()&&snapshotView?.mode==='route'&&s.run&&s.run.pending!==true
+ }
+ function canStartCombat(){
+   return canVisitRoute()&&focusReady({kind:'start',step:s.run?.step,save:s})
+ }
+ function canRetryEncounter(){
+   return expeditionBound&&canWrite()&&snapshotView?.mode==='retry'&&s.run?.pending===true&&focusReady({kind:'retry',step:s.run?.step,save:s})
+ }
+ function canResumeEncounter(){
+   return expeditionBound&&canWrite()&&snapshotView?.mode==='resume'&&s.run?.checkpoint
+ }
+ function canAcknowledge(){
+   return expeditionBound&&canWrite()&&snapshotView?.mode==='settle'&&!!resultIdentity(s)
+ }
+ function canDismissReport(){
+   return expeditionBound&&canWrite()&&!!s.report&&!s.run
+ }
+ function expeditionControlLocked(act){
+   if(!bound||!act)return false;
+   const [name,a,b]=String(act).split(':');
+   if(!expeditionBound)return expeditionWrite(act);
+   if(name==='depart')return !canDepart();
+   if(name==='route'){
+     if(!canVisitRoute()||s.run.step!==+a)return true;
+     const stop=s.run.stops?.[+a]?.[+b];
+     if(!stop)return true;
+     return stop.enemies?(!canStartCombat()):false
+   }
+   if(name==='retreat'||(name==='go'&&a==='leave'))return !canRetreat();
+   if(name==='again')return !canDismissReport();
+   if(name==='retry')return !canRetryEncounter();
+   if(name==='resume')return !canResumeEncounter();
+   if(name==='ack')return !canAcknowledge();
+   return false
  }
  function economyWrite(act){
    const name=actionName(act);
@@ -176,6 +256,11 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
    else if(bound&&section==='expedition'&&s.run?.pending){
      message=snapshotView.mode==='settle'?'Battle result saved.':snapshotView.mode==='resume'?'Battle saved.':'Encounter interrupted.'
    }
+   else if(bound&&presentation?.screen==='suspended')message='Session suspended.';
+   else if(bound&&presentation?.readOnly)message='This ledger is read-only.';
+   if(bound&&expeditionBound&&section==='expedition'&&snapshotView.mode==='settle'){
+     handoffCombat('settle',{step:s.run?.step,branch:s.run?.branch})
+   }
    root.hidden=false;display();
    clearInterval(timer);
    timer=setInterval(()=>{
@@ -190,9 +275,14 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
  }
  function wait(job){return Math.max(0,Math.ceil((job.ends-Date.now())/1000))+'s'}
  function btn(act,text,disabled=false,style=''){
-   const locked=disabled||(bound&&act&&((economyWrite(act)&&!canMutate())||expeditionWrite(act)));
+   const locked=disabled||(bound&&act&&((economyWrite(act)&&!canMutate())||expeditionControlLocked(act)));
    const stamp=bound&&act?(' data-gen="'+esc(renderedGeneration)+'" data-rev="'+esc(renderedRev)+'"'):'';
-   return '<button type="button" class="cp-btn '+style+'" data-cp="'+act+'"'+stamp+(locked?' disabled':'')+'>'+text+'</button>'
+   let identity='';
+   if(bound&&actionName(act)==='ack'){
+     const id=resultIdentity(s);
+     if(id)identity=' data-run-id="'+esc(id.runId)+'" data-step="'+esc(id.step)+'" data-branch="'+esc(id.branch)+'" data-attempt="'+esc(id.attempt)+'" data-checkpoint-id="'+esc(id.checkpointId)+'" data-result-id="'+esc(id.resultId)+'"'
+   }
+   return '<button type="button" class="cp-btn '+style+'" data-cp="'+act+'"'+stamp+identity+(locked?' disabled':'')+'>'+text+'</button>'
  }
  function cost(price,check=true){return '<span class="cp-price">'+Object.entries(price).filter(([,n])=>n>0).map(([k,n])=>'<span title="'+materials[k]+'" aria-label="'+n+' '+materials[k]+'" class="'+(check&&s.wallet[k]<n?'cp-low':'')+'">'+icons[k]+n+'</span>').join('')+'</span>'}
  function portrait(id){return '<canvas class="cp-portrait" width="76" height="72" data-unit="'+id+'" aria-label="'+esc(unit(id).name)+'"></canvas>'}
@@ -318,6 +408,11 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
      note('Clear the trail for the whole pack. Retreat keeps half of each material. Defeat keeps a quarter, rounded down.')+
      (s.party.length<3?card('<div>Bring three or more for the banyan.</div>',btn('go:cat','Invite')):'')+
      btn('depart','Set out',false,'cp-wide cp-gold');
+   if(bound&&expeditionBound){
+     if(snapshotView.mode==='retry')return retryEncounter(r);
+     if(snapshotView.mode==='resume')return resumeEncounter(r);
+     if(snapshotView.mode==='settle')return pendingSettlement(r)
+   }
    const fork=r.stops[r.step];
    return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
      routeBar(r)+miniParty(r.party)+
@@ -325,7 +420,39 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
      (r.bonus?.length?note(r.bonus.join(' · ')):'')+
      heading(fork.length===1?'Last crossing':'Choose a route')+
      fork.map((o,i)=>card('<div><strong>'+o.name+'</strong>'+note(effect(o))+cost(o.loot,false)+'</div>',btn('route:'+r.step+':'+i,o.enemies?'Battle':'Visit',false,'cp-gold'))).join('')+
+     (bound&&!focusReady({kind:'start',step:r.step,save:s})&&fork.some(o=>o.enemies)?note('Starting Focus must be supplied before a battle can begin.'):'')+
      btn('go:leave','Retreat',false,'cp-wide')
+ }
+ function retryEncounter(r){
+   const fork=r.stops[r.step]||[];
+   const legacy=!r.id;
+   const choices=legacy?fork.map((o,i)=>[o,i]).filter(([o])=>o.enemies):[[fork[r.branch],r.branch]];
+   return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
+     routeBar(r)+miniParty(r.party)+
+     '<div class="cp-pack">'+icons.pack+' Pack '+(Object.keys(r.bag||{}).length?cost(r.bag,false):'empty')+'</div>'+
+     (r.bonus?.length?note(r.bonus.join(' · ')):'')+
+     heading('Encounter interrupted')+
+     note(legacy?'Choose the interrupted route to retry this encounter.':'Retry this encounter from the saved boundary.')+
+     (focusReady({kind:'retry',step:r.step,save:s})?'':note('Starting Focus must be supplied before a battle can begin.'))+
+     choices.map(([o,i])=>o?card('<div><strong>'+esc(o.name)+'</strong>'+note(effect(o))+'</div>',btn('retry:'+r.step+':'+i,'Retry',false,'cp-gold')):'').join('')
+ }
+ function resumeEncounter(r){
+   const cp=r.checkpoint||{};
+   return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
+     routeBar(r)+miniParty(r.party)+
+     heading('Battle saved')+
+     note('Resume the committed encounter. This does not restart the fight.')+
+     note('Checkpoint '+(cp.id||'')+' · turn '+(cp.seq??''))+
+     btn('resume','Resume encounter',false,'cp-wide cp-gold')
+ }
+ function pendingSettlement(r){
+   const result=r.checkpoint?.result||{};
+   const outcome=result.outcome==='victory'?'Victory':result.outcome==='defeat'?'Defeat':'Battle result';
+   return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
+     routeBar(r)+miniParty(r.party)+
+     heading(outcome)+
+     note('Battle result saved. Acknowledge to apply the committed settlement.')+
+     btn('ack','Acknowledge result',false,'cp-wide cp-gold')
  }
  function reward(factor){
    return Object.fromEntries(Object.entries(s.run.bag).map(([k,n])=>[k,Math.floor(n*factor)]).filter(([,n])=>n))
@@ -447,10 +574,138 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
    }
    return result
  }
+ function mutationFailed(result){
+   message='';
+   if(presentation?.reloadRequired||result?.status==='halted')saving=false;
+   else if(presentation?.pause||result?.status==='paused')saving=false
+ }
+ function restoreCommittedSection(){
+   if(s.report)section='report';
+   else if(s.run)section='expedition';
+   else if(section==='leave'||section==='report')section='camp'
+ }
+ function handoffCombat(kind,extra={}){
+   const snap=bound.getCommittedSnapshot();
+   const save=snap.save||s;
+   combatHandoff={
+     kind,
+     generation:snap.generation,
+     rev:snap.rev==null?0:snap.rev,
+     mode:snap.mode,
+     snapshot:cloneSave(snap),
+     checkpoint:cloneSave(save?.run?.checkpoint||null),
+     result:cloneSave(save?.run?.checkpoint?.result||null),
+     identity:resultIdentity(save),
+     focus:extra.focus===undefined?null:extra.focus,
+     branch:extra.branch===undefined?(save?.run?.branch??null):extra.branch,
+     step:extra.step===undefined?(save?.run?.step??null):extra.step
+   };
+   if(combat&&typeof combat.present==='function'){
+     try{combat.present(cloneSave(combatHandoff))}catch(e){console.error(e)}
+   }
+   return combatHandoff
+ }
+ async function dismissReportThen(tokens,next){
+   if(!s.report){next();return true}
+   if(!expeditionBound||!tokens){adoptSnapshot();display();return false}
+   const result=await bound.dismissReport({generation:tokens.generation,rev:tokens.rev});
+   adoptSnapshot();
+   if(result?.status==='ok'&&!s.report){next();refresh();return true}
+   mutationFailed(result);
+   display();
+   return false
+ }
+ async function commitExpedition(act,a,b,tokens,target){
+   if(!expeditionBound){adoptSnapshot();display();return}
+   if(!tokens){adoptSnapshot();message='';display();return}
+   const input={generation:tokens.generation,rev:tokens.rev};
+   if(act==='depart'){
+     if(!canDepart()){adoptSnapshot();display();return}
+     const result=await bound.depart(input);
+     adoptSnapshot();
+     if(result?.status==='ok'&&s.run){section='expedition';refresh()}
+     else mutationFailed(result);
+     return result
+   }
+   if(act==='route'){
+     const step=+a,branch=+b;
+     if(!canVisitRoute()||s.run.step!==step){adoptSnapshot();display();return}
+     const stop=s.run.stops?.[step]?.[branch];
+     if(!stop){adoptSnapshot();display();return}
+     if(stop.enemies)return startInjectedBattle(step,branch,input,'start');
+     const result=await bound.visitRouteStop({...input,step,branch});
+     adoptSnapshot();
+     if(result?.status==='ok'){restoreCommittedSection();refresh()}
+     else mutationFailed(result);
+     return result
+   }
+   if(act==='retry'){
+     const step=+a,branch=+b;
+     if(!canRetryEncounter()||s.run.step!==step){adoptSnapshot();display();return}
+     return startInjectedBattle(step,branch,input,'retry')
+   }
+   if(act==='resume'){
+     if(!canResumeEncounter()){adoptSnapshot();display();return}
+     handoffCombat('resume',{step:s.run.step,branch:s.run.branch});
+     restoreCommittedSection();
+     return {status:'ok'}
+   }
+   if(act==='retreat'){
+     if(!canRetreat()){adoptSnapshot();display();return}
+     const result=await bound.retreat(input);
+     adoptSnapshot();
+     if(result?.status==='ok'&&s.report){section='report';refresh()}
+     else mutationFailed(result);
+     return result
+   }
+   if(act==='ack'){
+     if(!canAcknowledge()){adoptSnapshot();display();return}
+     const identity={
+       runId:target?.dataset?.runId??target?.getAttribute?.('data-run-id'),
+       step:Number(target?.dataset?.step??target?.getAttribute?.('data-step')),
+       branch:Number(target?.dataset?.branch??target?.getAttribute?.('data-branch')),
+       attempt:Number(target?.dataset?.attempt??target?.getAttribute?.('data-attempt')),
+       checkpointId:target?.dataset?.checkpointId??target?.getAttribute?.('data-checkpoint-id'),
+       resultId:target?.dataset?.resultId??target?.getAttribute?.('data-result-id')
+     };
+     if(!identity.runId||!identity.checkpointId||!identity.resultId||!Number.isFinite(identity.step)||!Number.isFinite(identity.branch)||!Number.isFinite(identity.attempt)){
+       adoptSnapshot();display();return
+     }
+     const result=await bound.acknowledgeResult({...input,...identity});
+     adoptSnapshot();
+     if(result?.status==='ok'){restoreCommittedSection();refresh()}
+     else mutationFailed(result);
+     return result
+   }
+ }
+ async function startInjectedBattle(step,branch,input,kind){
+   const focus=resolveStartingFocus({kind,step,branch,save:s,mode:snapshotView.mode});
+   if(focus===undefined){
+     message='Starting Focus must be supplied before a battle can begin.';
+     display();
+     return
+   }
+   const payload={...input,step,branch,focus};
+   const result=kind==='retry'?await bound.retryBattle(payload):await bound.startBattle(payload);
+   adoptSnapshot();
+   if(result?.status==='ok'&&snapshotView.mode==='resume'){
+     section='expedition';
+     handoffCombat(kind,{focus,step,branch});
+     refresh()
+   }else mutationFailed(result);
+   return result
+ }
  async function injectedClick(target,act,a,b){
    const was=section;message='';
    const tokens=controlTokens(target);
-   if(act==='close')return close();
+   if(act==='close'){
+     if(section==='report'&&s.report){
+       busy=true;
+       try{await dismissReportThen(tokens,()=>close())}finally{busy=false}
+       return
+     }
+     return close()
+   }
    if(act==='retrysave'){
      if(!tokens){adoptSnapshot();display();return}
      busy=true;
@@ -470,12 +725,33 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
      }finally{busy=false}
      return
    }
-   if(navigate(act,a)){display(was===section);return}
+   if(act==='back'||act==='go'||act==='again'){
+     const leavingReport=section==='report'&&s.report&&(
+       act==='again'||act==='back'||(act==='go'&&a!=='expedition')
+     );
+     if(leavingReport){
+       busy=true;
+       try{
+         await dismissReportThen(tokens,()=>{
+           if(act==='again')section='expedition';
+           else navigate(act,a);
+           display()
+         })
+       }finally{busy=false}
+       return
+     }
+     if(act==='again')return;
+     if(navigate(act,a)){display(was===section);return}
+   }
    if(expeditionWrite(act)){
-     adoptSnapshot();
-     display();
+     busy=true;
+     try{
+       await commitExpedition(act,a,b,tokens,target);
+       display(was===section&&act!=='depart'&&act!=='route'&&act!=='retreat'&&act!=='ack')
+     }finally{busy=false}
      return
    }
+   if(navigate(act,a)){display(was===section);return}
    if(!economyWrite(act))return;
    if(!canMutate()){adoptSnapshot();display();return}
    busy=true;
@@ -667,6 +943,8 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
    getResidents:()=>{if(bound)adoptSnapshot();return Object.keys(s.units).filter(k=>k!=='hero').map(unit)},
    getHomes:()=>{if(bound)adoptSnapshot();return {...s.homes}},
    hasRun:()=>{if(bound)adoptSnapshot();return !!s.run},
+   getPresentation:()=>{if(bound)adoptSnapshot();return presentation},
+   getCombatHandoff:()=>combatHandoff?cloneSave(combatHandoff):null,
    destroy(){
      dead=true;lifetime?.abort();clearInterval(timer);root.removeEventListener('click',click);window.removeEventListener('keydown',back,true);
      root.hidden=true;root.replaceChildren()
