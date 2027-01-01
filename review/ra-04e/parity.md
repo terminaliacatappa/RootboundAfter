@@ -51,7 +51,7 @@ Healing, loot, retreat and report dismissal stay on RA-04D. Combat and settlemen
 
 10. **Visitor recruitment ignores housing.** `recruitBird` lines 437–439 do not check beds or invite seed cost. Commands keep that existing behaviour.
 
-11. **First-save factory preview.** Command helpers preview a missing save against `createInitialCamp()`. The controller must be constructed with that same factory.
+11. **First-save factory.** Commands evaluate once on the actual controller draft, including first creation. Only the injected command clock controls job timing.
 
 ## Approved-interface constraints kept
 

@@ -2,94 +2,28 @@
 // Each command writes only through the approved commitCampChange() path.
 // No localStorage, no independent save, no expedition replacement.
 
-import {
-  applyCampCommand,
-  createInitialCamp,
-  previewCampCommand,
-} from './camp.mjs';
+import { applyCampCommand } from './camp.mjs';
 
-function helperReply(controller, status, reason) {
-  const state = controller.getState();
-  return {
-    status,
-    reason,
-    mode: state.mode,
-    generation: state.generation,
-    save: state.save,
-    events: [],
-    intent: null,
-    paused: state.paused === true,
-    halted: state.halted === true,
-    writer: state.writer ?? null,
-    rev: state.rev,
-    read: state.read ?? null,
-  };
-}
-
-function resolveNow(input, fallbackNow) {
-  if (typeof input?.now === 'number') return input.now;
-  if (typeof input?.now === 'function') return input.now();
-  if (typeof fallbackNow === 'function') return fallbackNow();
-  if (typeof fallbackNow === 'number') return fallbackNow;
-  return Date.now();
-}
-
-/**
- * Run one ordinary camp command through commitCampChange.
- * Requires the rendered generation and revision. Invalid rules are rejected
- * before a write. Unchanged bird commands skip the write, matching camp.js
- * meetBird / recruitBird when nothing changes.
- */
-export async function commitCampCommand(controller, command, input = {}, { now } = {}) {
-  if (!controller || typeof controller.commitCampChange !== 'function') {
-    throw new TypeError('controller is required');
-  }
-
-  const rendered = {
+// Evaluate against the controller's actual draft after writer and revision checks.
+// A synchronous throw aborts the draft before persistence. Translate only our
+// own rule failures and idempotent bird requests, preserving controller errors.
+export async function commitCampCommand(controller, command, input = {}, { now = Date.now } = {}) {
+  let skipped;
+  const result = await controller.commitCampChange({
     generation: input.generation,
     rev: input.rev,
-  };
-
-  // Missing or stale generation/revision stay on the controller replies.
-  if (input.generation === undefined || input.rev === undefined) {
-    return controller.commitCampChange({ ...rendered, mutate() {} });
-  }
-
-  const state = controller.getState();
-  if (input.generation !== state.generation || input.rev !== state.rev
-    || state.paused || state.halted || (!state.save && state.status !== 'missing')) {
-    return controller.commitCampChange({
-      ...rendered,
-      mutate(draft) {
-        applyCampCommand(draft, command, { now: resolveNow(input, now) });
-      },
-    });
-  }
-
-  const options = { now: resolveNow(input, now) };
-  const missing = state.status === 'missing' || state.read?.status === 'missing' || state.save == null;
-  const base = missing ? createInitialCamp() : state.save;
-  const preview = previewCampCommand(base, command, options);
-  if (!preview.ok) return helperReply(controller, 'rejected', preview.reason);
-  if (command.type === 'meetBird' && base.birdForm) {
-    return helperReply(controller, 'ok', 'bird-already-met');
-  }
-  if (command.type === 'recruitBird' && base.units?.visitor) {
-    return helperReply(controller, 'ok', 'bird-already-recruited');
-  }
-
-  return controller.commitCampChange({
-    generation: rendered.generation,
-    rev: rendered.rev,
     mutate(draft) {
-      const applied = applyCampCommand(draft, command, options);
-      if (!applied.ok) {
-        const error = new Error(applied.reason);
-        error.campReason = applied.reason;
-        throw error;
+      const applied = applyCampCommand(draft, command, { now });
+      if (!applied.ok || applied.unchanged) {
+        skipped = applied.ok
+          ? { status: 'ok', reason: command.type === 'meetBird' ? 'bird-already-met' : 'bird-already-recruited' }
+          : { status: 'rejected', reason: applied.reason };
+        throw new Error(skipped.reason);
       }
     },
   });
+  return skipped && result.status === 'invalid' && result.reason === 'mutation-threw'
+    ? { ...result, ...skipped } : result;
 }
 
 export function createCampCommands({ now } = {}) {

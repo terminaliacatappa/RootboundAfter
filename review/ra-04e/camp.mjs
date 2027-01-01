@@ -118,6 +118,7 @@ export function craftDesign(info) {
 // camp.js line 73
 export function residentSpecies(id) {
   if (id === 'hero') return 'cat';
+  if (typeof id !== 'string' || !Object.hasOwn(GUESTS, id)) return null;
   const info = GUESTS[id];
   return info ? info[1] : null;
 }
@@ -291,11 +292,15 @@ function pay(save, price) {
 }
 
 function addWallet(save, qty) {
+  const updated = {};
   for (const [key, amount] of Object.entries(qty)) {
-    const next = (save.wallet[key] || 0) + amount;
+    const current = Object.hasOwn(save.wallet, key) ? save.wallet[key] : 0;
+    if (!isCount(current)) return false;
+    const next = current + amount;
     if (!Number.isSafeInteger(next) || next < 0) return false;
-    save.wallet[key] = next;
+    updated[key] = next;
   }
+  Object.assign(save.wallet, updated);
   return true;
 }
 
@@ -304,7 +309,7 @@ function awayOnTrail(save, id) {
 }
 
 function unlocked(save, id) {
-  return !!save.units?.[id];
+  return isNonBlankString(id) && Object.hasOwn(save.units, id) && isPlainObject(save.units[id]);
 }
 
 function joined(save, id) {
@@ -329,7 +334,7 @@ function clockNow(options) {
 export function applyBuildHousing(save, key) {
   const invalid = requireCamp(save);
   if (invalid) return invalid;
-  if (!Object.hasOwn(HOMES, key)) return fail('housing-unknown');
+  if (!isNonBlankString(key) || !Object.hasOwn(HOMES, key)) return fail('housing-unknown');
   if (!isCount(save.homes[key])) return fail('housing-invalid');
   if (save.homes[key] >= MAX_HOME_LEVEL) return fail('housing-max-level');
   const price = housingPrice(save, key);
@@ -342,7 +347,7 @@ export function applyBuildHousing(save, key) {
 export function applyInviteResident(save, id) {
   const invalid = requireCamp(save);
   if (invalid) return invalid;
-  if (!Object.hasOwn(GUESTS, id) || id === 'visitor') return fail('invite-unknown');
+  if (!isNonBlankString(id) || !Object.hasOwn(GUESTS, id) || id === 'visitor') return fail('invite-unknown');
   if (unlocked(save, id)) return fail('already-resident');
   const species = residentSpecies(id);
   if (!Object.hasOwn(HOMES, species)) return fail('invite-unknown');
@@ -398,7 +403,8 @@ export function applyAssignJob(save, id, resource, options = {}) {
   if (save.units[id].job) return fail('already-working');
   if (!JOB_RESOURCES.includes(resource)) return fail('job-resource-invalid');
   const now = clockNow(options);
-  if (!Number.isFinite(now)) return fail('clock-invalid');
+  if (!isCount(now)) return fail('clock-invalid');
+  if (!isCount(now + JOB_DURATION_MS)) return fail('clock-invalid');
   save.units[id].job = { resource, ends: now + JOB_DURATION_MS };
   save.party = save.party.filter((memberId) => memberId !== id);
   return ok();
@@ -411,6 +417,7 @@ export function applyCollectJob(save, id, options = {}) {
   if (!unlocked(save, id)) return fail('not-resident');
   const job = save.units[id].job;
   const now = clockNow(options);
+  if (!isCount(now)) return fail('clock-invalid');
   if (!job || !Number.isFinite(job.ends) || job.ends > now) return fail('job-not-ready');
   if (!MATERIALS.includes(job.resource)) return fail('job-resource-invalid');
   if (!addWallet(save, { [job.resource]: JOB_YIELD })) return fail('overflow');
@@ -423,6 +430,7 @@ export function applyCollectAllJobs(save, options = {}) {
   const invalid = requireCamp(save);
   if (invalid) return invalid;
   const now = clockNow(options);
+  if (!isCount(now)) return fail('clock-invalid');
   const collected = {};
   const ready = [];
   for (const [id, data] of Object.entries(save.units)) {
@@ -446,6 +454,7 @@ export function applyCraftItem(save, id, itemId) {
   if (invalid) return invalid;
   if (!unlocked(save, id)) return fail('not-resident');
   if (awayOnTrail(save, id)) return fail('resident-away');
+  if (!isNonBlankString(itemId) || !Object.hasOwn(GEAR, itemId)) return fail('item-unknown');
   const item = GEAR[itemId];
   if (!item) return fail('item-unknown');
   const data = save.units[id];
@@ -479,7 +488,8 @@ export function applyRecruitBird(save, name = 'Bird') {
   if (invalid) return invalid;
   if (!save.birdForm) return fail('bird-form-required');
   if (unlocked(save, 'visitor')) return ok({ unchanged: true });
-  const birdName = name === undefined ? 'Bird' : name;
+  if (!isNonBlankString(name)) return fail('bird-name-invalid');
+  const birdName = name;
   save.units.visitor = { ...blankUnit(), name: birdName, plumage: save.birdForm };
   if (!save.run && save.party.length < MAX_PARTY) save.party.push('visitor');
   return ok();
