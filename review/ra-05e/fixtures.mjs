@@ -40,12 +40,6 @@ export function demoEncounterConfig(overrides = {}) {
   return {
     seed: 'ra-05e-demo',
     startingFocus: 1,
-    tuning: {
-      arenaWidth: 300,
-      arenaHeight: 260,
-      ...PRACTICE_MOVEMENT,
-      ...(overrides.tuning ?? {}),
-    },
     party: overrides.party ?? demoParty(),
     enemies: overrides.enemies ?? [
       { kind: 'mimosa', id: 'mimosa-0', x: 110, y: 70 },

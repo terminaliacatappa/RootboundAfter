@@ -1,0 +1,28 @@
+@import url("../ra-05d/room.css");
+main{grid-template-rows:clamp(136px,19%,162px) minmax(0,1fr) min(22%,166px);min-height:0}
+header{display:grid;grid-template-rows:minmax(0,1fr) 46px;grid-template-columns:100%;padding:6px 8px 3px;gap:3px}
+header div{width:100%}
+#team,#strip{display:flex;align-items:center;justify-content:space-between;gap:5px;height:100%}
+#strip button{height:44px;box-shadow:none;font-size:14px}
+#settings{padding:0 11px}
+#intent{color:#ffe6a0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px}
+.member{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;position:relative;flex:1;min-width:0;height:100%;grid-template-rows:minmax(0,1fr) 16px 7px 10px;gap:2px;align-items:center;justify-items:center;font-size:13px;padding:2px 5px 4px;border-color:#4c7867;background:#112f2c;box-shadow:none}
+.member[aria-pressed=true]{background:#365142;border-color:#ffda87}
+.member[aria-pressed=true]::before{content:"";position:absolute;left:5px;top:6px;border:5px solid transparent;border-top:7px solid #ffda87}
+.member:disabled{filter:grayscale(1);opacity:.55}
+.member canvas{min-height:0;min-width:0;max-height:56px}
+.member span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.member meter{height:7px;margin:0;border:1px solid #081a19}
+.member b{display:flex;gap:4px}
+.member i{width:7px;height:7px;background:#10201d;border:1px solid #648775}
+.member i.on{background:#ffda87;border-color:#ffecad}
+.member small{position:absolute;font-size:11px;right:4px;top:4px}
+dialog{max-width:min(94vw,370px);background:#102d29;border:2px solid #f4d595;color:#fff1c8;padding:18px;touch-action:pan-y}
+dialog::backdrop{background:#071713cc}
+dialog p{font-size:14px;line-height:1.5}
+#roles label{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:15px;margin:7px 0}
+select,#done{min-height:44px;padding:6px 10px;background:#20493e;color:#fff1c8;border:1px solid #deb877;font-size:16px}
+#done{width:100%;background:#ffda87;color:#262519}
+#guide{min-height:3em;color:#ffdf97}
+#panel{bottom:4%}
+@media(max-height:700px){#panel{gap:5px;padding:8px 12px}#tip{min-height:1.4em}}

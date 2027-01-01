@@ -32,10 +32,10 @@ export function attachPartyFields(state, config = {}) {
   next.companionAi = config.companionAi === undefined ? true : config.companionAi;
   next.aiTuning = mergeAiTuning(config.aiTuning);
   next.tactics = mergeTactics(config.tacticTuning);
-  next.partyAi = {};
+  next.partyAi = Object.create(null);
   const tactics = config.tactics && typeof config.tactics === 'object' ? config.tactics : {};
   for (const member of next.party) {
-    const preset = tactics[member.id] ?? DEFAULT_TACTIC;
+    const preset = Object.hasOwn(tactics,member.id) ? tactics[member.id] : DEFAULT_TACTIC;
     next.partyAi[member.id] = makeBrain(preset);
     next.partyAi[member.id].lastX = member.x;
     next.partyAi[member.id].lastY = member.y;
@@ -43,8 +43,10 @@ export function attachPartyFields(state, config = {}) {
     next.partyAi[member.id].destY = member.y;
     next.partyAi[member.id].intentX = member.x;
     next.partyAi[member.id].intentY = member.y;
-    if (member.id === next.playerId) next.partyAi[member.id].decision = 'player';
+    if (!member.hp) next.partyAi[member.id].decision = 'defeated';
+    else if (member.id === next.playerId) next.partyAi[member.id].decision = 'player';
   }
+  next.partyAi = {...next.partyAi};
   next.holdover = defaultHoldover();
   return next;
 }

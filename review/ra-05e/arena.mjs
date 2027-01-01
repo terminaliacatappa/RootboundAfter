@@ -3,6 +3,7 @@
 // No renderer, DOM, audio, storage or expedition integration.
 // Never mutates caller-owned state. Seeded randomness only.
 
+import { restoreArena as restoreV2 } from '../ra-05c/arena.mjs';
 import { seedToUint32 } from '../ra-05a/rng.mjs';
 import {
   MAX_PARTY,
@@ -68,12 +69,8 @@ function living(actor) {
   return actorIsLiving(actor);
 }
 
-function allActors(state) {
-  return [...state.party, ...state.enemies];
-}
-
 function readTactics(config, party) {
-  const assigned = {};
+  const assigned = Object.create(null);
   const source = config.tactics;
   if (source === undefined || source === null) {
     for (const member of party) assigned[member.id] = DEFAULT_TACTIC;
@@ -89,7 +86,7 @@ function readTactics(config, party) {
 }
 
 function makePartyAi(party, playerId, tactics) {
-  const partyAi = {};
+  const partyAi = Object.create(null);
   for (const member of party) {
     const brain = makeBrain(tactics[member.id] ?? DEFAULT_TACTIC);
     brain.lastX = member.x;
@@ -98,10 +95,11 @@ function makePartyAi(party, playerId, tactics) {
     brain.destY = member.y;
     brain.intentX = member.x;
     brain.intentY = member.y;
-    if (member.id === playerId) brain.decision = 'player';
+    if (!living(member)) brain.decision = 'defeated';
+    else if (member.id === playerId) brain.decision = 'player';
     partyAi[member.id] = brain;
   }
-  return partyAi;
+  return {...partyAi};
 }
 
 export function createArena(config) {
@@ -286,6 +284,7 @@ function applySwitch(state, nextId, reason, parsed, events) {
     state.partyAi[target.id].decision = 'player';
     state.partyAi[target.id].moveX = 0;
     state.partyAi[target.id].moveY = 0;
+    state.partyAi[target.id].run = false;
   }
   state.holdover.attackHeld = parsed.attackHeld;
   state.holdover.attackPressed = parsed.attackPressed;
@@ -313,7 +312,7 @@ function resolveManualSwitch(state, parsed, events) {
 }
 
 function applyTacticChange(state, change, events) {
-  if (!change) return;
+  if (!change || !has(state.partyAi,change.id)) return;
   const brain = state.partyAi[change.id];
   if (!brain) return;
   if (brain.preset === change.preset) return;
@@ -402,7 +401,7 @@ export function stepArena(state, input) {
     emitControlChanged(next, events, previousPlayerId, next.playerId, 'defeat');
     if (next.partyAi[previousPlayerId]) next.partyAi[previousPlayerId].decision = 'defeated';
     if (next.partyAi[next.playerId] && living(findActorById(next.party, next.playerId))) {
-      next.partyAi[next.playerId].decision = 'player';
+      Object.assign(next.partyAi[next.playerId], {decision:'player',moveX:0,moveY:0,run:false});
     }
     next.holdover = {
       attackHeld: parsed.attackHeld,
@@ -447,7 +446,7 @@ export function setCompanionTactic(state, actorId, preset) {
   assertPartyState(state);
   tacticById(preset);
   const next = cloneArenaState(state);
-  if (!next.partyAi[actorId]) throw new RangeError('Unknown party member');
+  if (!has(next.partyAi,actorId)) throw new RangeError('Unknown party member');
   next.partyAi[actorId].preset = preset;
   return next;
 }
@@ -483,7 +482,8 @@ function validateBrain(brain, actor, state) {
   for (const value of Object.values(brain.threatSeen)) requireValid(isCount(value));
   requireValid(isPlainArenaObject(brain.latches));
   requireValid(typeof brain.latches.attackPressed === 'boolean' && typeof brain.latches.guardPressed === 'boolean');
-  if (!living(actor)) requireValid(brain.decision === 'defeated' || actor.id === state.playerId || brain.decision === 'defeated');
+  requireValid((brain.decision === 'defeated') === !living(actor));
+  requireValid((brain.decision === 'player') === (living(actor) && actor.id === state.playerId));
 }
 
 export function restoreArena(snapshot) {
@@ -493,44 +493,20 @@ export function restoreArena(snapshot) {
   }
   assertPartyState(snapshot);
   const restored = serializeArena(snapshot);
-  const initial = createArena({
-    ...restored,
-    startingFocus: restored.party.map((actor) => actor.focus),
-    tactics: Object.fromEntries(restored.party.map((member) => [member.id, restored.partyAi[member.id]?.preset ?? DEFAULT_TACTIC])),
-  });
-  requireValid(restored.enemyVariety === true);
-  requireValid(typeof restored.enemyAi === 'boolean' && restored.rng.state >>> 0 === restored.rng.state);
-  requireValid(Object.keys(initial.tuning).every((key) => has(restored.tuning, key)));
-  requireValid(Object.keys(initial.enemyTuning).every((key) => has(restored.enemyTuning, key)));
-  requireValid(Object.keys(initial.aiTuning).every((key) => has(restored.aiTuning, key)));
-  requireValid(TACTIC_IDS.every((id) => isPlainArenaObject(restored.tactics[id]) && restored.tactics[id].id === id));
-  requireValid(Object.keys(initial.latches).every((key) => typeof restored.latches[key] === 'boolean'));
-  requireValid(['attackHeld', 'attackPressed', 'guardPressed'].every((key) => typeof restored.holdover[key] === 'boolean'));
-  requireValid(!restored.outcome || !restored.projectiles.length);
-  requireValid(restored.party.some((member) => member.id === restored.playerId));
-  const templates = allActors(initial);
-  allActors(restored).forEach((actor, index) => {
-    const base = templates[index];
-    requireValid(base && actor.id === base.id && actor.side === base.side);
-    for (const key of Object.keys(base)) {
-      requireValid(has(actor, key));
-      if (key.endsWith('Ticks')) requireValid(isCount(actor[key]));
-      else if (key === 'facingX' || key === 'facingY') requireValid(isFiniteNumber(actor[key]));
-    }
-    requireValid(isFiniteNumber(actor.x) && isFiniteNumber(actor.y));
-    requireValid(isCount(actor.hp) && actor.hp <= actor.maxHp);
-    requireValid(actor.defeated === (actor.hp === 0));
-    requireValid(Array.isArray(actor.swingHits) && new Set(actor.swingHits).size === actor.swingHits.length);
-    if (actor.side === 'party') {
-      requireValid(actor.guarding === (actor.guardTicks > 0));
-      requireValid(actor.swingHits.every((id) => restored.enemies.some((enemy) => enemy.id === id)));
-      requireValid(isPlainArenaObject(restored.partyAi[actor.id]));
-      validateBrain(restored.partyAi[actor.id], actor, restored);
-      return;
-    }
-    requireValid(['mimosa', 'pandan', 'pitcher', 'fern'].includes(actor.kind));
-    requireValid(['idle', 'approach', 'telegraph', 'attack', 'recover', 'defeated'].includes(actor.ai));
-  });
+  // Keep v2's full validation of geometry, projectiles, timers and outcomes.
+  restoreV2({...restored, version: 2});
+  mergeAiTuning(restored.aiTuning);
+  requireValid(Object.keys(mergeAiTuning()).every(k => has(restored.aiTuning,k)));
+  const tactics = mergeTactics(restored.tactics);
+  for (const id of TACTIC_IDS) {
+    requireValid(restored.tactics[id]?.id === id);
+    requireValid(Object.keys(tactics[id]).every(k => has(restored.tactics[id],k)));
+  }
+  requireValid(Object.keys(defaultHoldover()).every(k => typeof restored.holdover[k] === 'boolean'));
   requireValid(Object.keys(restored.partyAi).length === restored.party.length);
+  for (const actor of restored.party) {
+    requireValid(has(restored.partyAi,actor.id));
+    validateBrain(restored.partyAi[actor.id],actor,restored);
+  }
   return restored;
 }

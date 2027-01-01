@@ -1,0 +1,55 @@
+import {createMotion} from '../ra-04l/park.mjs';
+export function makeActors(team,buffer){
+  prepareActors(buffer);
+  const actors=new Map();
+  for(const member of team){
+    const sprite=document.createElement('canvas');
+    sprite.width=sprite.height=120;
+    const cat=Freddie(sprite,buffer);
+    cat.update({...catDefault,...member.design});
+    actors.set(member.id,{cat,sprite,head:1.34+(member.design.head-50)*.005});
+  }
+  function reset(){
+    for(const r of actors.values()){
+      r.motion=createMotion(r.cat);r.yaw=-30;r.pose=r.motion(0,0).pose;
+    }
+  }
+  reset();
+  function advance(state,fx,inputId,speed,touch){
+    for(const a of state.party){
+      if(!a.hp)continue;
+      const r=actors.get(a.id);
+      const brain=state.partyAi[a.id];
+      const controlled=a.id===inputId;
+      const mag=controlled?speed:Math.min(1,Math.hypot(brain.moveX,brain.moveY));
+      const swipe=fx.find(e=>e.type==='attack-start'&&e.actorId===a.id);
+      const moving=!controlled&&mag>.02;
+      const target=-Math.atan2(swipe?.facingX??(moving?brain.moveX:a.facingX),swipe?.facingY??(moving?brain.moveY:a.facingY))*180/Math.PI;
+      r.yaw=(r.yaw+Math.max(-16,Math.min(16,((target-r.yaw)%360+540)%360-180)))%360;
+      r.pose=r.motion(1/60,mag,controlled&&touch).pose;
+      r.pose.time*=1.15;r.pose.runTime*=1.15;
+    }
+  }
+  function draw(g,state,ring){
+    for(const a of [...state.party].sort((a,b)=>a.y-b.y)){
+      if(!a.hp)continue;
+      const r=actors.get(a.id),active=a.id===state.playerId;
+      const x=Math.round(a.x),y=Math.round(a.y);
+      g.save();
+      g.translate(x,y);g.scale(1,.55);
+      ring(0,0,19,active?'#ffca5775':'#114c3c66',active?'#ffec88':'#b3ffde');
+      g.restore();
+      r.cat.draw({...r.pose,yaw:r.yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:r.head,headLift:16});
+      g.globalAlpha=a.invulnTicks%8>4?.6:1;
+      const size=state.party.length>2?88:102;
+      g.drawImage(r.sprite,x-size/2,y-Math.round(size*.54),size,size);
+      g.globalAlpha=1;
+      if(a.guarding)ring(x,y-11,27,'#7be7ff60','#ceffff');
+      if(active){
+        g.beginPath();g.moveTo(x-7,y+14);g.lineTo(x+7,y+14);g.lineTo(x,y+22);g.closePath();
+        g.strokeStyle='#473416';g.stroke();g.fillStyle='#ffdf68';g.fill();
+      }
+    }
+  }
+  return {draw,advance,reset};
+}

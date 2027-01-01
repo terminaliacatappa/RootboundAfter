@@ -77,7 +77,9 @@ export function scoreTarget(actor, enemy, state, brain, tactic, weights = TARGET
   const player = byId(state.party, state.playerId);
   const dist = hypot(enemy.x - actor.x, enemy.y - actor.y);
   const hpRatio = enemy.maxHp > 0 ? enemy.hp / enemy.maxHp : 1;
-  const telegraph = enemy.telegraph;
+  const warning = enemy.telegraph;
+  const seen = warning && brain.threatSeen?.['tel:' + (warning.attackId ?? enemy.id)];
+  const telegraph = seen > state.aiTuning.reactionDelayTicks ? warning : null;
   const danger = telegraph && telegraph.targetId === actor.id ? 1 : 0;
   const playerThreat = player && telegraph && telegraph.targetId === player.id ? 1 : 0;
   const committed = brain.targetId === enemy.id ? 1 : 0;
@@ -456,7 +458,7 @@ export function companionInput(state, actor) {
     aimY = moveY;
   }
 
-  const wantsAttack = brain.decision === 'attack' && target && living(target) && inMelee(actor, target, state.tuning);
+  const wantsAttack = brain.decision === 'attack' && !!target && living(target) && inMelee(actor, target, state.tuning);
   const wantsGuard = brain.decision === 'guard';
   return {
     moveX,
