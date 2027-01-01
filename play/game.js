@@ -14,7 +14,7 @@ const hero={id:'hero',name:chosen?.name||'Freddie',species:'cat',design:{...catD
 const headScale=1.34+(hero.design.head-50)*.005;
 const guests=tutorialGuests(),foes=['mimosa','pandan','mimosa'];
 const lastChapter=read(chapterKey);
-let cat,camp,residents=[],player=hero,homes={},mode='loading',elapsed=0,then=0,noticeUntil=0;
+let cat,camp,residents=[],player=hero,homes={},mode='loading',elapsed=0,then=0,noticeUntil=0,runtimeModules;
 const sky=ascension(),meadow=estate(),battleArt=meadow.toDataURL();
 const busy=()=>byId('guide').open||!byId('camp').hidden||!byId('battle').hidden;
 let viewWidth,viewHeight;
@@ -489,6 +489,7 @@ async function boot(){
    mode='blank';connectPreview();requestAnimationFrame(frame);return
  }
  startRenderer(buffer);
+ runtimeModules=await import('./boot-modules.mjs');
  camp=createCamp({root:byId('camp'),hero,battle,refresh});refresh();
  byId('heroName').textContent=hero.name;
  byId('begin').textContent=lastChapter?'Continue':'Begin';
