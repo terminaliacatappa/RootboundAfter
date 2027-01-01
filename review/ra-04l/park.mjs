@@ -1,3 +1,4 @@
+import {createResidents,drawResident} from '../ra-06a/residents.mjs';
 // Match the original game/play/game.js walk, sprint and launch transitions.
 export function createMotion(cat) {
   const WALK=84,RUN=156,REST_DELAY=8,HOP_DURATION=.32;
@@ -61,9 +62,10 @@ export function createMotion(cat) {
 }
 
 // The park is a view of committed camp data. All mutations stay inside camp.
-const seats = [[192,277],[308,270],[154,323],[369,289],[209,364],[351,377],[255,344],[133,409],[284,327]];
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
-export function createPark(root,camp,buffer,sync) {
+export function createPark(root,camp,buffer,sync,getRun=()=>null) {
+  const village=createResidents(Park.move);
+  let camera;
   const field = root.querySelector('canvas'), ctx = field.getContext('2d');
   const sprite = document.createElement('canvas');
   sprite.width = sprite.height = 120;
@@ -72,7 +74,7 @@ export function createPark(root,camp,buffer,sync) {
   const stick = root.querySelector('#park-stick');
   let {x,y} = Park.spawn, cameraX=x, cameraY=y, yaw=-35;
   const motion=createMotion(cat);
-  let animation, running=false, homes, player, residents, last=0, time=0, pointer=null, dx=0, dy=0, path=[];
+  let animation, running=false, homes, player, residents, last=0, pointer=null, dx=0, dy=0, path=[];
   const keys=new Set();
   function reset(){
     pointer=null; dx=dy=0; keys.clear(); path=[]; stick.hidden=true;
@@ -111,7 +113,18 @@ export function createPark(root,camp,buffer,sync) {
     dx=a*gain;dy=b*gain;
     stick.firstElementChild.style.transform='translate('+dx*28+'px,'+dy*28+'px)';
   };
-  field.onpointerup=field.onpointercancel=field.onlostpointercapture=e=>{if(pointer?.pointerId===e.pointerId)reset()};
+  field.onpointerup=e=>{
+    if(pointer?.pointerId!==e.pointerId)return;
+    if(camera&&Math.hypot(e.clientX-pointer.clientX,e.clientY-pointer.clientY)<8){
+      const r=field.getBoundingClientRect();
+      const px=(e.clientX-r.left)*field.width/r.width+camera.left;
+      const py=(e.clientY-r.top)*field.height/r.height+camera.top;
+      const hit=residents.filter(a=>Math.hypot(a.x-px,a.y-16-py)<23).sort((a,b)=>b.y-a.y)[0];
+      if(hit)hit.label=2;
+    }
+    reset();
+  };
+  field.onpointercancel=field.onlostpointercapture=e=>{if(pointer?.pointerId===e.pointerId)reset()};
   window.addEventListener('blur',reset);
   window.addEventListener('keydown',e=>{
     if(!running)return;
@@ -158,7 +171,8 @@ export function createPark(root,camp,buffer,sync) {
     const left=clamp(Math.round(cameraX-w/2),0,500-w);
     const top=clamp(Math.round(cameraY-h*.48),0,500-Math.ceil(h*.72));
     const visible=Math.min(h,500-top);
-    time+=dt;
+    camera={left,top};
+    village.step(dt,{x,y},Date.now());
     cat.draw({...pose,yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:1.34,headLift:16});
     Park.draw(ctx,left,top,w,visible,now/1000,[...residents,{x,y,draw(c,a,b){
       c.drawImage(sprite,a-49,b-61,98,98);
@@ -187,10 +201,9 @@ export function createPark(root,camp,buffer,sync) {
     if(!visible)return;
     homes=camp.getHomes();player=camp.getHero();
     cat.update({...catDefault,...player.design});
-    residents=camp.getResidents().map((unit,i)=>{
-      const [x,y]=seats[i%seats.length];
-      return {x,y,draw(c,a,b){drawHero(c,unit,a,b,32,'Sit',time+i*.6,x<249?1:-1)}};
-    });
+    residents=village.sync(camp.getResidents(),getRun());
+    hint.textContent=residents.length?'Drag to walk · Tap a resident or sign':'Drag to walk · Tap a sign to visit';
+    for(const resident of residents)resident.draw=(c,a,b)=>drawResident(c,resident,a,b);
     last=0;animation=requestAnimationFrame(frame);
   }};
 }
