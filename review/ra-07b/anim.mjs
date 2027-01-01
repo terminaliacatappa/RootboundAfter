@@ -23,11 +23,6 @@ export function applyEvents(anim,events,tick){
    if(swing&&!swing.hit){swing.miss=true;swing.missTick=e.tick??tick}
   }else if(e.type==='damage'){
    anim.hurts.set(e.targetId,{tick:e.tick??tick,amount:e.amount,x:e.x,y:e.y});
-   const swing=[...anim.swings.values()].find(s=>!s.hit&&!s.miss);
-   if(swing&&e.targetId!==swing.actorId){
-    swing.hit=true;swing.hitTick=e.tick??tick;
-    anim.impacts.push({kind:'hit',tick:e.tick??tick,x:e.x,y:e.y,actorId:swing.actorId,targetId:e.targetId});
-   }
   }else if(e.type==='guard-start'){
    anim.guards.set(e.actorId,{tick:e.tick??tick,until:(e.tick??tick)+(e.durationTicks||30)});
   }else if(e.type==='guard-end'){
@@ -44,29 +39,50 @@ export function applyEvents(anim,events,tick){
  return anim;
 }
 
-export function swingPose(swing,tick,swatDur,reduced=false){
+export function strikeStyle(member={}){
+ const species=member.species||'cat';
+ if(species==='pigeon'||species==='bird')return {species,weight:0.72,yaw:22,smear:2,hold:1,reach:0.82,name:'peck'};
+ if(species==='otter')return {species,weight:1.18,yaw:14,smear:3,hold:2,reach:1.12,name:'lunge'};
+ if(member.id==='kaya'||(member.speed||0)>=15)return {species:'cat',weight:0.86,yaw:20,smear:2,hold:1,reach:0.9,name:'quick'};
+ return {species:'cat',weight:1.1,yaw:16,smear:3,hold:2,reach:1.08,name:'heavy'};
+}
+
+export function swingPose(swing,tick,swatDur,reduced=false,style=1){
  if(!swing)return null;
  const age=tick-swing.start;
  if(age>18)return null;
+ const weight=typeof style==='number'?style:(style.weight||1);
+ const hold=typeof style==='number'?2:(style.hold||2);
+ const reachMul=typeof style==='number'?1:(style.reach||1);
+ const smear=typeof style==='number'?2:(style.smear||2);
  // Anticipation on the start tick, strongest pose on the engine hit tick,
- // then follow-through. A miss keeps the follow-through and drops the spark.
- let phase='anticipate',t=0.18;
+ // then a visual-only hold and follow-through. A miss overshoots and drops the spark.
+ let phase='anticipate',t=0.08;
  if(swing.hit){
   const since=tick-(swing.hitTick??swing.start);
   if(since<=0){phase='hit';t=0.62}
-  else if(since<5){phase='follow';t=0.62+since*0.06}
-  else {phase='recover';t=0.92}
+  else if(since<hold){phase='hitstop';t=0.62}
+  else if(since<hold+4){phase='follow';t=0.62+(since-hold)*0.06}
+  else {phase='recover';t=0.94}
  }else if(swing.miss){
   const since=tick-(swing.missTick??swing.start);
-  phase=since<4?'whiff':'recover';
-  t=since<4?0.78:0.94;
+  phase=since<6?'whiff':'recover';
+  t=since<6?0.9:0.99;
  }else if(age<=0){
-  phase='anticipate';t=0.22;
+  phase='anticipate';t=0.08;
+ }else if(age<=smear){
+  phase='smear';t=clamp(0.08+age*(0.18/weight),0.08,0.42);
  }else{
-  phase='swing';t=clamp(0.22+age*0.12,0.22,0.58);
+  phase='swing';t=clamp(0.28+age*(0.12/weight),0.28,0.56);
  }
- if(reduced)t=clamp(t,0.3,0.7);
- return {clip:'Swat',time:swatDur*t,phase,spark:!!swing.hit&&tick-(swing.hitTick??tick)<6,whiff:!!swing.miss};
+ if(reduced)t=clamp(t,0.28,0.72);
+ const reach=phase==='hit'?20:phase==='hitstop'?12:phase==='follow'?14:phase==='smear'||phase==='swing'?11:phase==='whiff'?26:phase==='anticipate'?-16:1;
+ const recoil=phase==='hitstop'?-7:phase==='follow'?-3:0;
+ return {clip:'Swat',time:swatDur*t,phase,spark:!!swing.hit&&tick-(swing.hitTick??tick)<6,
+  whiff:!!swing.miss,reach:(reach+recoil)*weight*reachMul,
+  squash:phase==='anticipate'?0.68:phase==='hit'?1.24:phase==='hitstop'?1.12:phase==='whiff'?1.1:phase==='smear'?0.92:1,
+  smear:phase==='smear'||phase==='swing'||phase==='hit'||phase==='hitstop',
+  arc:phase==='smear'||phase==='swing'||phase==='hit'||phase==='hitstop'||phase==='follow'||phase==='whiff'};
 }
 
 export function plantWarning(kind,telegraph,reduced=false){

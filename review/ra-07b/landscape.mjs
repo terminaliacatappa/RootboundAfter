@@ -354,6 +354,25 @@ export function landscape(){
  for(const [x,y,label] of [[550,1640,'< BUNKER'],[803,1317,'PUMP >'],[531,980,'< STEPS'],[730,804,'PORT ^'],[748,1968,'PORT ^']]){
   shadow(x,y,13);put(surface(80,44,()=>sign(40,41,label)),x,y,41,[4,4]);
  }
+ // Hand-placed tropical litter, roots and wet stone, kept off combat ground.
+ for(let i=0;i<640;i++){
+  const y=320+r(H-380),side=r(2)?1:-1;
+  const x=roadX(y)+side*(62+r(36));
+  if(inClearing(x,y,8)||sites.some(([u,v])=>Math.hypot(u-x,v-y)<70))continue;
+  if(r(3)===0){
+   box(x,y,5+r(4),2,'#3a2a22');box(x+2,y-1,3,1,'#6a4a32');
+  }else if(r(3)===1){
+   box(x,y,3,2,pick(['#c46a2a','#d8a84a','#8a9a3c']));box(x+3,y+1,2,1,'#5c3a2c');
+  }else{
+   box(x,y,2,4,'#2a4a30');box(x-1,y+3,4,1,'#1a3328');
+  }
+ }
+ for(const [x,y] of [[1018,1088],[1068,1104],[1032,1136],[990,1018]]){
+  oval(x,y,10+r(6),3,'#2a555888');oval(x+2,y,6,2,'#68c8b766');
+ }
+ for(const [x,y] of [[700,1760],[640,1488],[590,980],[700,520]]){
+  box(x,y,18,2,'#3a3428aa');box(x+4,y-2,8,2,'#5c5340');
+ }
  // Sparse verge shrubs so the road edge stays readable.
  for(let i=0;i<90;i++){
   const y=300+r(H-320),x=roadX(y)+(r(2)?1:-1)*(80+r(28));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createAnim,applyEvents,swingPose,plantWarning,hurtFlash} from './anim.mjs';
+import {createAnim,applyEvents,swingPose,plantWarning,hurtFlash,strikeStyle} from './anim.mjs';
 import {createControls} from './controls.mjs';
 import {createMotion} from '../ra-04l/park.mjs';
 
@@ -15,6 +15,17 @@ test('a fake attack stream marks a hit on the engine hit tick and sparks',()=>{
  assert.equal(pose.phase,'hit');
  assert.equal(pose.spark,true);
  assert.ok(pose.time>0.2);
+ const held=swingPose(anim.swings.get('hero'),11,0.4);
+ assert.equal(held.phase,'hitstop');
+ assert.equal(held.time,pose.time);
+ const wind=swingPose({start:10,hit:false,miss:false},10,0.4);
+ assert.equal(wind.phase,'anticipate');
+ assert.ok(wind.reach<0);
+ assert.ok(wind.squash<1);
+ assert.ok(pose.reach>wind.reach);
+ assert.ok(pose.squash>1);
+ assert.equal(pose.smear,true);
+ assert.equal(pose.arc,true);
 });
 
 test('a miss follows through without an impact spark',()=>{
@@ -27,6 +38,31 @@ test('a miss follows through without an impact spark',()=>{
  assert.equal(pose.phase,'whiff');
  assert.equal(pose.spark,false);
  assert.equal(pose.whiff,true);
+ assert.equal(pose.spark,false);
+ assert.ok(pose.reach>swingPose({start:4,hit:true,hitTick:7,miss:false},7,0.4).reach);
+ assert.equal(pose.arc,true);
+});
+
+test('a damage event does not steal another actor’s unfinished swing',()=>{
+ const anim=createAnim();
+ applyEvents(anim,[{type:'attack-start',tick:4,actorId:'hero'}],4);
+ applyEvents(anim,[{type:'damage',tick:5,targetId:'kaya',amount:3,x:1,y:2}],5);
+ const swing=anim.swings.get('hero');
+ assert.equal(swing.hit,false);
+ assert.equal(swing.miss,false);
+});
+
+test('party records get distinct strike personalities without new abilities',()=>{
+ const freddie=strikeStyle({id:'hero',species:'cat',speed:14});
+ const kaya=strikeStyle({id:'kaya',species:'cat',speed:15});
+ const pigeon=strikeStyle({id:'pip',species:'pigeon',speed:16});
+ const otter=strikeStyle({id:'ripple',species:'otter',speed:13});
+ assert.ok(freddie.weight>kaya.weight);
+ assert.ok(kaya.yaw>freddie.yaw);
+ assert.equal(pigeon.name,'peck');
+ assert.equal(otter.name,'lunge');
+ assert.ok(otter.reach>pigeon.reach);
+ assert.equal(freddie.name,'heavy');
 });
 
 test('plant warnings follow telegraph progress and differ by species',()=>{
