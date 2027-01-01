@@ -30,6 +30,7 @@ function reply(status, extra = {}) {
     status,
     reason: extra.reason ?? null,
     mode: extra.mode ?? null,
+    generation: extra.generation,
     save: extra.save === undefined ? null : clone(extra.save),
     events: extra.events ?? [],
     intent: extra.intent ?? null,
@@ -37,7 +38,7 @@ function reply(status, extra = {}) {
     halted: extra.halted === true,
     writer: extra.writer ?? null,
     rev: extra.rev ?? (extra.save && isCount(extra.save.rev) ? extra.save.rev : extra.save ? 0 : null),
-    read: extra.read ?? null,
+    read: clone(extra.read ?? null),
   };
 }
 
@@ -155,6 +156,9 @@ export function createRecoveryController({ store, createRunId } = {}) {
   let halted = false;
   let lastEvents = [];
   let loaded = false;
+  let generation = 0;
+  let writing = false;
+  let session = null;
 
   function writerState() {
     return store.getStatus?.().writer ?? null;
@@ -164,6 +168,7 @@ export function createRecoveryController({ store, createRunId } = {}) {
     return reply(status, {
       reason,
       mode,
+      generation,
       save: committed,
       events: extra.events ?? [],
       intent: extra.intent ?? null,
@@ -222,12 +227,17 @@ export function createRecoveryController({ store, createRunId } = {}) {
     return snapshot('ok', null);
   }
 
-  function mutationGuard() {
+  // UI callbacks should capture the generation when their controls are rendered.
+  function mutationGuard(input) {
+    if (input?.generation !== undefined && input.generation !== generation) {
+      return snapshot('stale', 'session-invalid');
+    }
+    if (writing) return snapshot('rejected','write-in-progress');
     if (!loaded) return snapshot('rejected', 'not-loaded');
     if (halted) return snapshot('halted', 'reload-required');
     if (paused) return snapshot('paused', 'save-failed');
     const status = store.getStatus?.();
-    if (!status?.canWrite) {
+    if (!status?.canWrite || session !== status.sessionId) {
       return snapshot('rejected', status?.writer === 'unsupported' ? 'web-locks-unavailable' : 'writer-not-owned');
     }
     if (mode === 'future') return snapshot('future', 'future-save-protected');
@@ -239,7 +249,17 @@ export function createRecoveryController({ store, createRunId } = {}) {
     const expected = readInfo?.status === 'missing'
       ? { missing: true, rev: 0, save: null, status: 'missing' }
       : { rev: readInfo?.rev ?? (committed ? (isCount(committed.rev) ? committed.rev : 0) : 0), save: committed };
-    const result = await store.commit(expected, proposed);
+    const token = generation;
+    writing = true;
+    let result;
+    try {
+      result = await store.commit({...expected,sessionId:session}, proposed);
+    } finally {
+      if (generation === token) writing = false;
+    }
+    if (generation !== token || session !== store.getStatus().sessionId) {
+      return {ok:false, cancelled:true};
+    }
     if (result.status === 'committed') {
       committed = clone(result.save);
       readInfo = {
@@ -254,7 +274,7 @@ export function createRecoveryController({ store, createRunId } = {}) {
       mode = checked.mode === 'future' ? 'future' : checked.mode;
       return { ok: true, result };
     }
-    if (result.uncertain || result.status === 'uncertain' || result.status === 'halted') {
+    if (result.status === 'rejected' || result.uncertain || result.status === 'uncertain' || result.status === 'halted') {
       halted = true;
       paused = true;
       return { ok: false, result, halt: true };
@@ -264,15 +284,21 @@ export function createRecoveryController({ store, createRunId } = {}) {
   }
 
   function persistFailure(outcome) {
+    if (outcome.cancelled) return snapshot('stale','session-invalid');
     const reason = outcome.result?.reason ?? 'save-failed';
     if (outcome.halt) return snapshot('halted', reason);
     return snapshot('paused', reason);
   }
 
   async function load() {
+    const token = ++generation;
+    loaded = false;
+    writing = false;
     lastEvents = [];
     paused = false;
     const acquired = await store.acquireWriter();
+    if (generation !== token || acquired.sessionId !== store.getStatus().sessionId) return snapshot('stale','session-invalid');
+    session = acquired.sessionId;
     const result = typeof store.reload === 'function' ? store.reload() : store.read();
     loaded = true;
     if (store.getStatus?.().halted) halted = true;
@@ -300,7 +326,7 @@ export function createRecoveryController({ store, createRunId } = {}) {
   }
 
   async function startBattle(options) {
-    const blocked = mutationGuard();
+    const blocked = mutationGuard(options);
     if (blocked) return blocked;
     if (mode !== 'route') return snapshot('rejected', 'mode-not-route');
     if (!isPlainObject(options)) return snapshot('invalid', 'options-malformed');
@@ -330,7 +356,7 @@ export function createRecoveryController({ store, createRunId } = {}) {
   }
 
   async function retryBattle(options) {
-    const blocked = mutationGuard();
+    const blocked = mutationGuard(options);
     if (blocked) return blocked;
     if (mode !== 'retry') return snapshot('rejected', 'mode-not-retry');
     if (!isPlainObject(options)) return snapshot('invalid', 'options-malformed');
@@ -340,6 +366,7 @@ export function createRecoveryController({ store, createRunId } = {}) {
     const run = current.run;
     const proposed = clone(current);
 
+    if (options.step !== undefined && options.step !== run.step) return snapshot('stale','step-mismatch');
     if (isLegacyRun(run)) {
       if (!isCount(options.branch)) return snapshot('invalid', 'branch-required');
       if (!battleStop(run, options.branch)) return snapshot('invalid', 'branch-not-battle');
@@ -356,9 +383,6 @@ export function createRecoveryController({ store, createRunId } = {}) {
       if (!verified.ok) return snapshot('blocked', verified.reason);
       if (options.branch !== undefined && options.branch !== run.branch) {
         return snapshot('invalid', 'branch-mismatch');
-      }
-      if (options.step !== undefined && options.step !== run.step) {
-        return snapshot('stale', 'step-mismatch');
       }
       proposed.run.checkpoint = null;
     }
@@ -389,7 +413,7 @@ export function createRecoveryController({ store, createRunId } = {}) {
   }
 
   async function confirmAction(intent) {
-    const blocked = mutationGuard();
+    const blocked = mutationGuard(intent);
     if (blocked) return blocked;
     if (mode !== 'resume') return snapshot('rejected', 'mode-not-resume');
     if (!isPlainObject(intent)) return snapshot('invalid', 'intent-malformed');
@@ -416,16 +440,16 @@ export function createRecoveryController({ store, createRunId } = {}) {
   }
 
   function prepareEnemyIntent() {
-    if (!loaded) return snapshot('rejected', 'not-loaded');
-    if (halted) return snapshot('halted', 'reload-required');
+    const blocked = mutationGuard();
+    if (blocked) return blocked;
     if (mode !== 'resume') return snapshot('rejected', 'mode-not-resume');
     const chosen = chooseEnemyIntent(clone(committed));
     if (chosen.status !== 'ready') return snapshot('invalid', chosen.reason ?? 'enemy-intent-unavailable');
-    return snapshot('ok', null, { intent: clone(chosen.intent) });
+    return snapshot('ok', null, { intent: {...chosen.intent, generation} });
   }
 
   async function acknowledgeResult(request) {
-    const blocked = mutationGuard();
+    const blocked = mutationGuard(request);
     if (blocked) return blocked;
     if (mode !== 'settle') return snapshot('rejected', 'mode-not-settle');
     if (!isPlainObject(request)) return snapshot('invalid', 'acknowledgement-required');
@@ -458,10 +482,14 @@ export function createRecoveryController({ store, createRunId } = {}) {
   }
 
   async function suspend() {
+    generation++;
+    loaded = false;
+    writing = false;
+    session = null;
     lastEvents = [];
     if (typeof store.suspend === 'function') await store.suspend();
     else await store.releaseWriter();
-    return snapshot(loaded ? (mode === 'blocked' ? 'blocked' : 'ok') : 'rejected', loaded ? null : 'not-loaded');
+    return snapshot('suspended',null);
   }
 
   async function resume() {

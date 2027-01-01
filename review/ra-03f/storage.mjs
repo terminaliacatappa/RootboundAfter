@@ -44,7 +44,7 @@ function errorName(error) {
 function sortValue(value) {
   if (Array.isArray(value)) return value.map(sortValue);
   if (isPlainObject(value)) {
-    const out = {};
+    const out = Object.create(null);
     for (const key of Object.keys(value).sort()) out[key] = sortValue(value[key]);
     return out;
   }
@@ -76,10 +76,10 @@ export function revisionOf(save) {
 export function isCampStructure(save) {
   return isPlainObject(save)
     && isPlainObject(save.units)
-    && !!save.units.hero
+    && isPlainObject(save.units.hero)
     && Array.isArray(save.party)
-    && !!save.wallet
-    && !!save.homes;
+    && isPlainObject(save.wallet)
+    && isPlainObject(save.homes);
 }
 
 function futureCheckpoint(save) {
@@ -196,6 +196,7 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
     lastRead = result;
     return {
       ...result,
+      sessionId,
       save: result.save == null ? null : clone(result.save),
     };
   }
@@ -220,109 +221,67 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
     }
   }
 
-  async function acquireWriter() {
-    if (!locksSupported) {
-      writer = 'unsupported';
-      holding = false;
-      return { status: 'unsupported', reason: 'web-locks-unavailable', sessionId, read: read() };
+  // Deduplicate pageshow/visibility requests. Delayed callbacks may only
+  // affect the generation in which their lock was requested.
+  let acquiring = null;
+  function acquireWriter() {
+    if (acquiring) return acquiring;
+    if (holding || !locksSupported) {
+      return Promise.resolve({status: holding ? 'acquired' : 'unsupported',
+        reason: holding ? null : 'web-locks-unavailable', sessionId, read: read(), already: holding});
     }
-    if (holding && writer === 'owned') {
-      return { status: 'acquired', reason: null, sessionId, read: read(), already: true };
-    }
-
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (result) => {
-        if (!settled) {
-          settled = true;
-          resolve(result);
+    const generation = ++sessionId;
+    const stale = () => generation !== sessionId;
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    acquiring = pending;
+    const done = (status, reason) => {
+      if (acquiring === pending) acquiring = null;
+      finish({status, reason, sessionId:generation, read:stale() ? null : read()});
+    };
+    lockTask = Promise.resolve().then(async () => {
+      if (stale()) return done('released','session-invalid');
+      await locks.request(WRITER_LOCK, {mode:'exclusive', ifAvailable:true}, async lock => {
+        if (stale()) return done('released','session-invalid');
+        if (!lock) {
+          writer = 'readonly';
+          return done('busy','writer-conflict');
         }
-      };
-
-      let request;
-      try {
-        request = locks.request(
-          WRITER_LOCK,
-          { mode: 'exclusive', ifAvailable: true },
-          async (lock) => {
-            if (!lock) {
-              writer = 'readonly';
-              holding = false;
-              finish({ status: 'busy', reason: 'writer-conflict', sessionId, read: read() });
-              return;
-            }
-            sessionId += 1;
-            holding = true;
-            writer = 'owned';
-            const snapshot = read();
-            finish({ status: 'acquired', reason: null, sessionId, read: snapshot });
-            await new Promise((release) => {
-              releaseHold = release;
-            });
-          },
-        );
-      } catch (error) {
-        writer = 'readonly';
-        holding = false;
-        finish({
-          status: 'failed',
-          reason: 'writer-acquisition-failure',
-          sessionId,
-          error: errorName(error) || 'lock-request-threw',
-          read: read(),
-        });
-        return;
-      }
-
-      lockTask = Promise.resolve(request).catch((error) => {
-        if (!holding) writer = 'readonly';
-        finish({
-          status: 'failed',
-          reason: 'writer-acquisition-failure',
-          sessionId,
-          error: errorName(error) || 'lock-request-rejected',
-          read: read(),
-        });
-      }).finally(() => {
-        if (holding && writer === 'owned') {
-          holding = false;
-          writer = 'released';
-        }
+        const hold = new Promise(resolve => { releaseHold = resolve; });
+        holding = true;
+        writer = 'owned';
+        done('acquired',null);
+        await hold;
       });
+    }).catch(() => {
+      if (!stale()) {
+        holding = false;
+        writer = 'readonly';
+      }
+      done('failed','writer-acquisition-failure');
     });
+    return pending;
   }
 
   async function releaseWriter() {
     const previous = sessionId;
+    const task = lockTask;
+    acquiring = null;
+    lockTask = null;
     invalidateSession();
-    if (lockTask) {
-      try {
-        await lockTask;
-      } catch {
-        // Lock request already reported acquisition failure.
-      }
-      lockTask = null;
-    }
-    return { status: 'released', reason: null, previousSessionId: previous, sessionId };
+    await task;
+    return { status:'released', reason:null, previousSessionId:previous, sessionId };
   }
 
   function expectedFrom(expected) {
-    if (expected == null) return null;
+    if (!isPlainObject(expected)) return null;
+    if (isCampStructure(expected)) return { missing:false, rev:revisionOf(expected), save:expected };
+    if (Object.hasOwn(expected, 'sessionId') && expected.sessionId !== sessionId) return null;
     if (expected.status === 'missing' || expected.missing === true) {
       return { missing: true, rev: 0, save: null };
     }
-    if (isPlainObject(expected) && (expected.save !== undefined || expected.rev !== undefined || expected.status)) {
-      const save = expected.save === undefined ? null : expected.save;
-      return {
-        missing: expected.status === 'missing' || save == null && expected.missing === true,
-        rev: expected.rev == null ? (save == null ? 0 : revisionOf(save)) : expected.rev,
-        save,
-      };
-    }
-    if (isPlainObject(expected)) {
-      return { missing: false, rev: revisionOf(expected), save: expected };
-    }
-    return null;
+    if (!isCampStructure(expected.save)) return null;
+    return { missing:false, rev:expected.rev ?? revisionOf(expected.save), save:expected.save };
   }
 
   function validateProposed(proposedSave) {
@@ -333,7 +292,7 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
       return 'rev-invalid';
     }
     const checked = validateCheckpoint(proposedSave);
-    if (checked.mode === 'future') return 'checkpoint-version-unsupported';
+    if (!checked.valid) return 'invalid-proposed-checkpoint';
     return null;
   }
 
@@ -376,6 +335,9 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
         return commitFailure('rejected', current.reason ?? current.status, { save: current.save, rev: current.rev });
       }
 
+      if (current.save && validateCheckpoint(current.save).mode === 'blocked') {
+        return commitFailure('rejected','blocked-save-protected');
+      }
       const want = expectedFrom(expected);
       if (!want) return commitFailure('rejected', 'expected-malformed');
 
@@ -401,10 +363,6 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
           ? 'invalid-proposed-checkpoint'
           : proposedError);
       }
-      if (proposedSave?.run?.checkpoint && validateCheckpoint(proposedSave).mode === 'future') {
-        return commitFailure('failed', 'invalid-proposed-checkpoint');
-      }
-
       const currentRev = current.status === 'missing' ? 0 : current.rev;
       if (!Number.isSafeInteger(currentRev) || currentRev < 0) {
         return commitFailure('failed', 'rev-invalid');
@@ -470,7 +428,7 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
         return commitFailure('uncertain', 'read-back-mismatch');
       }
 
-      if (!savesEqual(written, next)) {
+      if (!holding || sessionAtStart !== sessionId || writtenRaw !== serialised || !savesEqual(written, next)) {
         halted = true;
         return commitFailure('uncertain', 'read-back-mismatch');
       }
@@ -504,7 +462,7 @@ export function createSaveStore({ storage, locks, instanceId } = {}) {
   }
 
   async function suspend() {
-    if (holding) await releaseWriter();
+    await releaseWriter();
     return statusSnapshot();
   }
 
