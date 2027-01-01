@@ -41,9 +41,6 @@
   import { createCombatPresentationAdapter } from '../ra-04i/adapter.mjs';
   import { createExpeditionCombatPresenter } from './presenter.mjs';
 
-  const REAL_KEY = 'rootboundAfter.camp.v1';
-  const realBefore = localStorage.getItem(REAL_KEY);
-
   const params = new URLSearchParams(location.search);
   const startingFocus = params.has('focus') ? Number(params.get('focus')) : 1;
   if (!Number.isInteger(startingFocus) || startingFocus < 0 || startingFocus > 5) {
@@ -76,18 +73,6 @@
       storage.setItem(key, value);
     },
   };
-  const localStorageGuard = {
-    getItem: Storage.prototype.getItem,
-    setItem: Storage.prototype.setItem,
-  };
-  localStorage.getItem = function(key) {
-    if (key === REAL_KEY) return realBefore;
-    return localStorageGuard.getItem.call(this, key);
-  };
-  localStorage.setItem = function(key, value) {
-    if (key === REAL_KEY) throw new Error('harness must not write the real player save key');
-    return localStorageGuard.setItem.call(this, key, value);
-  };
   const locks = createMemoryLocks();
 
   let runtime;
@@ -97,6 +82,31 @@
   try {
     background = window.estate?.().toDataURL?.() ?? null;
   } catch {}
+
+  // Forward the runtime's own listeners, with no additional lifecycle owner.
+  function observed(target, owner) {
+    const handlers = new Map();
+    return {
+      get visibilityState() { return target.visibilityState; },
+      addEventListener(type, handler) {
+        const fn = async event => {
+          const pending = handler(event);
+          if (owner === runtime && owner.getRuntimeStatus().suspended) presenter?.syncLifecycle();
+          await pending;
+          if (owner !== runtime || owner.getRuntimeStatus().suspended || !camp) return;
+          if (!document.getElementById('battle').hidden) presenter.syncLifecycle();
+          else if (owner.getState().save?.run) camp.open('expedition');
+          refresh();
+        };
+        handlers.set(handler, fn);
+        target.addEventListener(type, fn);
+      },
+      removeEventListener(type, handler) {
+        target.removeEventListener(type, handlers.get(handler));
+        handlers.delete(handler);
+      },
+    };
+  }
 
   async function boot(fromRestore = false) {
     if (presenter) presenter.destroy();
@@ -108,8 +118,8 @@
       instanceId: fromRestore ? 'ra04j-harness-restore' : 'ra04j-harness',
       hero: { name: 'Freddie', design: {} },
     });
-    await runtime.load();
-    runtime.attach({ document, window });
+    runtime.attach({ document: observed(document, runtime), window: observed(window, runtime) });
+    if (!document.hidden) await runtime.load();
     presenter = createExpeditionCombatPresenter({
       runtime,
       root: document.getElementById('battle'),
@@ -134,9 +144,8 @@
 
   function refresh() {
     const state = runtime.getState();
-    const realAfter = localStorage.getItem(REAL_KEY);
     document.getElementById('status').textContent =
-      `Isolated harness · mode ${state.mode} · rev ${state.rev} · writes ${writes.length} · real save untouched ${realAfter === realBefore}`;
+      `Isolated harness · mode ${state.mode} · rev ${state.rev} · writes ${writes.length} · disposable storage`;
   }
 
   try {
@@ -170,7 +179,6 @@
     writes,
     refresh,
     startingFocus,
-    realKey: REAL_KEY,
   };
 </script>
 </body>

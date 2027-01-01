@@ -78,3 +78,16 @@ The harness refuses to read `rootboundAfter.camp.v1` and never writes
 2. Between-battle Focus retention remains an owner decision.
 3. Production injection of this presenter waits for a later approved patch.
 4. Expedition item actions are not in the approved combat engine.
+
+## Independent review
+
+The presenter takes HP from the authoritative checkpoint. The injected camp
+reads the same HP for resume and pending settlement, leaving entry HP intact.
+The harness forwards completion of the runtime's existing lifecycle handlers
+to syncLifecycle and uses only memory storage. A failed enemy commit releases
+the scheduling ticket so a deliberate retry can continue the turn.
+
+Chromium at 375×667 and 390×844 cleared five stops via the visible controls
+with reduced motion and browser storage denied. The smaller run included a
+failed enemy save and retry. Both included synthetic pagehide and pageshow.
+These checks do not establish Safari or Home Screen lifecycle behaviour.

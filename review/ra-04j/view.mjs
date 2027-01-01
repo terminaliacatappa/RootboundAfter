@@ -126,8 +126,17 @@ export function createBattleView({
   }
 
   function ensureUnits(next) {
+    for (const [slot, el] of marks) {
+      if (!next.units.some(unit => unit.slot === slot)) {
+        el.remove();
+        marks.delete(slot);
+        labels.delete(slot);
+        lastW = 0;
+      }
+    }
     for (const unit of next.units) {
       if (marks.has(unit.slot)) continue;
+      lastW = 0;
       const el = documentRef.createElement(unit.foe ? 'button' : 'div');
       el.className = `bt-unit${unit.foe ? ' bt-foe' : ''}`;
       el.dataset.slot = String(unit.slot);
@@ -327,6 +336,11 @@ export function createBattleView({
     const age = flash ? (now - flash.start) * 0.001 : 0;
     const phase = Math.min(1, age / 0.47);
     const lunging = flash && !flash.heal;
+    if (flash && !flash.updated && age >= 0.21) {
+      flash.updated = true;
+      visualHp = new Map(model.units.map(unit => [unit.slot, unit.hp]));
+      renderIndicators(model, true);
+    }
     const source = flash?.actorSlot;
     const ordered = [...model.units].sort((a, b) => (labels.get(a.slot)?.y ?? 0) - (labels.get(b.slot)?.y ?? 0));
     for (const unit of ordered) {
@@ -458,6 +472,12 @@ export function createBattleView({
     if (next) render(next, { locked: next.phase === 'result' || next.actor?.side === 'enemy' });
   }
 
+  function pause() {
+    if (frame && win?.cancelAnimationFrame) win.cancelAnimationFrame(frame);
+    frame = 0;
+    flash = null;
+  }
+
   function destroy() {
     closed = true;
     flash = null;
@@ -472,6 +492,7 @@ export function createBattleView({
 
   return {
     render,
+    pause,
     playEvents,
     settleVisuals,
     say,

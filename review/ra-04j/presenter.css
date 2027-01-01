@@ -27,3 +27,18 @@
 @media (prefers-reduced-motion: reduce) {
   .bt-unit b { transition: none; }
 }
+
+/* Keep diamonds separate from the legacy health-bar track. */
+.ra-battle .bt-unit .bt-pips {
+  top: calc(100% + 32px);
+  width: max-content;
+  height: auto;
+  padding: 3px 5px;
+  background: #172628;
+  box-shadow: none;
+  gap: 4px;
+}
+.ra-battle .bt-unit .bt-pips b {
+  width: 8px;
+  height: 8px;
+}

@@ -43,7 +43,7 @@ function sameTokens(a, b) {
     && a.rev === b.rev
     && a.checkpointId === b.checkpointId
     && a.seq === b.seq
-    && a.actorSlot === b.actorSlot;
+    && (a.actorSlot ?? null) === (b.actorSlot ?? null);
 }
 
 export function createExpeditionCombatPresenter({
@@ -231,6 +231,7 @@ export function createExpeditionCombatPresenter({
   }
 
   function hideBattle() {
+    battleView?.pause?.();
     if (root) root.hidden = true;
   }
 
@@ -276,11 +277,12 @@ export function createExpeditionCombatPresenter({
       await wait(animWait);
     }
     if (destroyed || animationTicket !== ticket) {
-      animating = false;
       notifyIdle();
       return false;
     }
-    if (isSuspended()) {
+    const live = liveSnapshot();
+    if (isSuspended(live) || !sameTokens(afterModel, tokensOf(live, currentCheckpoint(live)))) {
+      processing = false;
       battleView?.settleVisuals(buildViewModel(liveSnapshot(), { targetSlot }));
       animating = false;
       notifyIdle();
@@ -301,6 +303,11 @@ export function createExpeditionCombatPresenter({
       checkpointId: checkpoint?.id ?? null,
       events: clone(events),
     });
+    if (isSuspended(snapshot) || result.generation !== snapshot.generation || result.rev !== snapshot.rev) {
+      processing = false;
+      notifyIdle();
+      return;
+    }
     const afterModel = buildViewModel(snapshot, { checkpoint, targetSlot });
     const animated = await finishAnimation(afterModel, events, beforeUnits);
     if (!animated || destroyed) return;
@@ -354,7 +361,7 @@ export function createExpeditionCombatPresenter({
   function scheduleEnemyIfNeeded() {
     if (!autoEnemy || destroyed || processing || animating) return;
     const snapshot = liveSnapshot();
-    if (isSuspended(snapshot) || snapshot.mode !== 'resume') return;
+    if (recoveryState(snapshot) || snapshot.mode !== 'resume') return;
     const checkpoint = currentCheckpoint(snapshot);
     if (!checkpoint || checkpoint.phase !== 'turn') return;
     const actor = checkpoint.combatants.find((unit) => unit.slot === checkpoint.actorSlot);
@@ -384,6 +391,7 @@ export function createExpeditionCombatPresenter({
     record({ type: 'enemy-scheduled', ...ticketTokens });
     later(() => {
       if (destroyed || enemyTicket !== ticket) return;
+      enemyTicket = null;
       void runEnemyTurn(ticket);
     }, enemyWait);
   }
@@ -495,6 +503,7 @@ export function createExpeditionCombatPresenter({
     if (destroyed || processing || animating || locked) return viewModel;
     const snapshot = liveSnapshot();
     const checkpoint = currentCheckpoint(snapshot);
+    if (recoveryState(snapshot) || !sameTokens(control, tokensOf(snapshot, checkpoint))) return viewModel;
     const next = defaultTargetSlot(checkpoint?.combatants, slot);
     if (next == null) return viewModel;
     targetSlot = next;
@@ -502,15 +511,18 @@ export function createExpeditionCombatPresenter({
     return renderFromCommitted();
   }
 
-  async function continueResult() {
+  async function continueResult(control = rendered) {
     const snapshot = liveSnapshot();
     const checkpoint = currentCheckpoint(snapshot);
-    if (checkpoint?.phase !== 'result' && snapshot.mode !== 'settle') return;
+    if (destroyed || processing || animating || isSuspended(snapshot)
+        || !sameTokens(control, tokensOf(snapshot, checkpoint))
+        || checkpoint?.phase !== 'result' || snapshot.mode !== 'settle') return;
     hideBattle();
     await notifyResult(checkpoint, snapshot);
   }
 
   async function retrySave(control = rendered) {
+    if (destroyed) return { status: 'rejected', reason: 'destroyed' };
     if (!control || control.generation === undefined || control.rev === undefined) {
       return { status: 'invalid', reason: 'rendered-tokens-required' };
     }
@@ -519,7 +531,7 @@ export function createExpeditionCombatPresenter({
       rev: control.rev,
     });
     record({ type: 'retry-save', status: result.status });
-    if (result.status === 'ok' || result.paused === false) {
+    if (result.status === 'ok' && !destroyed) {
       pendingRetry = null;
       locked = false;
       renderFromCommitted();
@@ -530,18 +542,28 @@ export function createExpeditionCombatPresenter({
     return result;
   }
 
-  async function reload() {
+  async function reload(control = rendered) {
+    if (destroyed || !sameTokens(control, rendered) || !sameTokens(control, tokensOf(liveSnapshot(), currentCheckpoint()))) return {status:'stale'};
+    clearTimers();
     const loader = typeof runtime.reload === 'function' ? runtime.reload : runtime.load;
     const result = await loader.call(runtime);
     record({ type: 'reload', status: result.status, mode: result.mode });
     locked = true;
     clearTimers();
-    hideBattle();
+    if (destroyed || isSuspended()) return result;
+    const snap = liveSnapshot();
+    if (snap.mode === 'resume' || snap.mode === 'settle') {
+      present({kind:snap.mode, generation:snap.generation, rev:snap.rev});
+    } else {
+      hideBattle();
+      onFailure?.(result);
+    }
     return result;
   }
 
   function presentSettle(payload, snapshot) {
-    const checkpoint = payload.checkpoint ?? currentCheckpoint(snapshot);
+    const checkpoint = currentCheckpoint(snapshot);
+    captureRendered(snapshot);
     locked = true;
     clearTimers();
     processing = false;
@@ -550,7 +572,7 @@ export function createExpeditionCombatPresenter({
     lastPayload = clone(payload);
     viewModel = buildViewModel(snapshot, {
       checkpoint,
-      result: payload.result ?? checkpoint?.result ?? null,
+      result: checkpoint.result,
     });
     battleView?.render(viewModel, {
       locked: true,
@@ -567,7 +589,7 @@ export function createExpeditionCombatPresenter({
   }
 
   function presentCombat(payload, snapshot) {
-    const checkpoint = payload.checkpoint ?? currentCheckpoint(snapshot);
+    const checkpoint = currentCheckpoint(snapshot);
     if (!checkpoint) return { status: 'invalid', reason: 'checkpoint-missing' };
     lastPayload = clone(payload);
     resultNotified = false;
@@ -582,7 +604,7 @@ export function createExpeditionCombatPresenter({
       checkpoint,
       heading: payload.kind === 'resume' ? 'Battle restored' : 'Expedition battle',
       message: payload.kind === 'resume'
-        ? 'Committed state restored. Previous actions are not replayed.'
+        ? 'Pick up where you left off.'
         : 'Choose an action.',
     });
     record({
@@ -610,11 +632,22 @@ export function createExpeditionCombatPresenter({
       record({ type: 'present-stale', kind: payload.kind });
       return { status: 'stale', reason: 'session-invalid' };
     }
-    if (isSuspended(snapshot) && payload.kind !== 'settle') {
+    if (isSuspended(snapshot)) {
       record({ type: 'present-suspended', kind: payload.kind });
       return { status: 'rejected', reason: 'runtime-suspended' };
     }
-    if (payload.kind === 'settle') return presentSettle(payload, snapshot);
+    const cp = currentCheckpoint(snapshot);
+    const settling = payload.kind === 'settle';
+    if (!cp || snapshot.mode !== (settling ? 'settle' : 'resume')
+        || cp.phase !== (settling ? 'result' : 'turn')) return {status:'invalid', reason:'phase-mismatch'};
+    if (payload.checkpoint && (payload.checkpoint.id !== cp.id || payload.checkpoint.seq !== cp.seq))
+      return {status:'stale',reason:'checkpoint-mismatch'};
+    if (processing || animating) {
+      clearTimers();
+      processing = animating = false;
+      notifyIdle();
+    }
+    if (settling) return presentSettle(payload, snapshot);
     return presentCombat(payload, snapshot);
   }
 
@@ -626,11 +659,20 @@ export function createExpeditionCombatPresenter({
       animating = false;
       processing = false;
       locked = true;
-      battleView?.settleVisuals(viewModel);
+      battleView?.settleVisuals(buildViewModel(snapshot, { targetSlot }));
+      battleView?.pause?.();
+      notifyIdle();
       record({ type: 'suspended' });
       return getState();
     }
-    if (presentationOf(snapshot)?.reloadRequired || presentationOf(snapshot)?.retrySaveAllowed) {
+    if (rendered && rendered.generation !== snapshot.generation) {
+      if (snapshot.mode === 'resume' || snapshot.mode === 'settle') {
+        present({ kind: snapshot.mode, generation: snapshot.generation, rev: snapshot.rev });
+      } else {
+        hideBattle();
+        onFailure?.(snapshot);
+      }
+    } else if (presentationOf(snapshot)?.reloadRequired || presentationOf(snapshot)?.retrySaveAllowed) {
       renderFromCommitted();
     }
     return getState();
@@ -666,9 +708,9 @@ export function createExpeditionCombatPresenter({
   battleView?.setHandlers({
     onAction: (control) => { void submitPlayerAction(control); },
     onTarget: (slot, control) => { selectTarget(slot, control); },
-    onContinue: () => { void continueResult(); },
+    onContinue: (control) => { void continueResult(control); },
     onRetry: (control) => { void retrySave(control); },
-    onReload: () => { void reload(); },
+    onReload: (control) => { void reload(control); },
   });
 
   return {

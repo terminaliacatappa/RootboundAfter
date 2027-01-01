@@ -441,10 +441,15 @@ window.createCamp=function(options={}){
      (choices.every(([,i])=>branchFocus('retry',i)!=null)?'':note('Starting Focus must be supplied before a battle can begin.'))+
      choices.map(([o,i])=>o?card('<div><strong>'+esc(o.name)+'</strong>'+note(effect(o))+'</div>',btn('retry:'+r.step+':'+i,'Retry',false,'cp-gold')):'').join('')
  }
+ // Entry HP stays in run.party until settlement. Only the meter uses live HP.
+ function checkpointParty(r){
+   const hp=new Map(r.checkpoint.combatants.filter(u=>u.side==='party').map(u=>[u.residentId,u.hp]));
+   return miniParty(r.party.map(u=>({...u,hp:hp.get(u.id)??u.hp})))
+ }
  function resumeEncounter(r){
    const cp=r.checkpoint||{};
    return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
-     routeBar(r)+miniParty(r.party)+
+     routeBar(r)+checkpointParty(r)+
      heading('Battle saved')+
      note('Resume the committed encounter. This does not restart the fight.')+
      note('Checkpoint '+esc(cp.id||'')+' · turn '+(cp.seq??''))+
@@ -454,7 +459,7 @@ window.createCamp=function(options={}){
    const result=r.checkpoint?.result||{};
    const outcome=result.outcome==='victory'?'Victory':result.outcome==='defeat'?'Defeat':'Battle result';
    return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
-     routeBar(r)+miniParty(r.party)+
+     routeBar(r)+checkpointParty(r)+
      heading(outcome)+
      note('Battle result saved. Acknowledge to apply the committed settlement.')+
      btn('ack','Acknowledge result',false,'cp-wide cp-gold')
