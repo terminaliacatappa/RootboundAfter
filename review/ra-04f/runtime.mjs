@@ -482,6 +482,8 @@ export function createCampRuntime({
     if (missing) return missing;
     const blocked = writesBlocked();
     if (blocked) return blocked;
+    const { signal } = input;
+    if (signal?.aborted) return reject('stale', 'bird-choice-cancelled');
     const captured = { generation: input.generation, rev: input.rev };
     const live = liveState();
     if (live.save?.birdForm) {
@@ -503,6 +505,7 @@ export function createCampRuntime({
       return reject('rejected', 'bird-choice-failed');
     }
 
+    if (signal?.aborted) return reject('stale', 'bird-choice-cancelled');
     const after = liveState();
     if (after.generation !== captured.generation) {
       return reject('stale', 'session-invalid');

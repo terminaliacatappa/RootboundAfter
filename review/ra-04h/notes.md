@@ -106,3 +106,11 @@ creates the legacy camp. `play/?ra04g=1` remains the read-only diagnostic.
 3. Starting Focus and Focus retention, unchanged from earlier patches.
 4. Whether `play/boot-modules.mjs` may later export the runtime. This patch does
    not change that file.
+
+## Independent review
+
+Injected bird selection uses the runtime's configured chooser. Concurrent calls
+share one dialog. The optional RA-04F AbortSignal prevents late persistence
+after camp destruction without releasing the application-owned writer.
+Blocked and future saves stay opaque. Pending battle snapshots disable camp
+edits. The isolated harness passed Chromium quota retry and uncertain reload.

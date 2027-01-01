@@ -82,15 +82,9 @@ function resolveRuntime(runtime,adapter){
 window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={}){
  const bound=resolveRuntime(runtime,adapter);
  let s,saveReadable=true,snapshotView=null,presentation=null,renderedGeneration,renderedRev;
- if(bound){
-   snapshotView=bound.getCommittedSnapshot();
-   presentation=snapshotView.presentation||(typeof bound.getPresentation==='function'?bound.getPresentation():null);
-   renderedGeneration=snapshotView.generation;
-   renderedRev=snapshotView.rev;
-   if(isCampSave(snapshotView.save))s=cloneSave(snapshotView.save);
-   else if(snapshotView.status==='missing'||presentation?.screen==='first-camp')s=typeof bound.createInitialCamp==='function'?cloneSave(bound.createInitialCamp()):initial();
-   else{s=blockedDisplay();saveReadable=false}
- }else s=load();
+ if(!bound)s=load();
+ const lifetime=bound?new AbortController():null;
+ let birdChoice=null;
  let section='camp',selected='hero',source='roster',message='',saving=true,dead=false,busy=false,timer;
  root.classList.add('cp-overlay');root.hidden=true;
  const unlocked=id=>!!s.units[id];
@@ -100,7 +94,8 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
  // Residents keep their jobs and belongings. An expedition already underway
  // keeps its own party snapshot through the return to camp.
  const eligible=id=>species(id)==='cat'||id==='visitor';
- if(!bound&&s.run==null)s.party=s.party.filter(eligible);
+ if(bound)adoptSnapshot();
+ else if(s.run==null)s.party=s.party.filter(eligible);
  const members=key=>Object.keys(guests).filter(id=>species(id)===key);
  const filled=key=>members(key).filter(unlocked).length;
  const capacity=key=>s.homes[key]*homes[key].beds;
@@ -127,17 +122,21 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
    if(!bound)return snapshotView;
    snapshotView=bound.getCommittedSnapshot();
    presentation=snapshotView.presentation||(typeof bound.getPresentation==='function'?bound.getPresentation():presentation);
-   if(isCampSave(snapshotView.save)){s=cloneSave(snapshotView.save);saveReadable=true}
+   if(snapshotView.mode==='future'||snapshotView.mode==='blocked'){
+     s=blockedDisplay();saveReadable=false
+   }else if(isCampSave(snapshotView.save)){s=cloneSave(snapshotView.save);saveReadable=true}
    else if(snapshotView.status==='missing'||presentation?.screen==='first-camp'){
      s=typeof bound.createInitialCamp==='function'?cloneSave(bound.createInitialCamp()):initial();
      saveReadable=true
    }else{s=blockedDisplay();saveReadable=false}
+   if(!unlocked(selected))selected='hero';
+   if((section==='report'&&!s.report)||(section==='leave'&&!s.run))section='camp';
    saving=saveReadable&&!presentation?.reloadRequired&&!presentation?.pause;
    return snapshotView
  }
  function captureRenderTokens(){
    if(!bound)return;
-   const snap=bound.getCommittedSnapshot();
+   const snap=snapshotView;
    renderedGeneration=snap.generation;
    renderedRev=snap.rev==null?0:snap.rev;
    presentation=snap.presentation||presentation
@@ -152,7 +151,7 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
  }
  function canMutate(){
    if(!bound)return true;
-   if(!saveReadable)return false;
+   if(dead||!saveReadable||s.run?.pending||['resume','retry','settle'].includes(snapshotView.mode))return false;
    if(presentation?.reloadRequired||presentation?.pause||presentation?.readOnly)return false;
    return presentation?.writable!==false
  }
@@ -174,7 +173,9 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
    section=homes[key]||labels[key]?key:'camp';message='';
    if(section==='expedition'&&s.report)section='report';
    if(!bound&&section==='expedition'&&s.run?.pending){s.run.pending=false;message='Interrupted battle. Try this encounter again.'}
-   else if(bound&&section==='expedition'&&s.run?.pending)message='Interrupted battle. Try this encounter again.';
+   else if(bound&&section==='expedition'&&s.run?.pending){
+     message=snapshotView.mode==='settle'?'Battle result saved.':snapshotView.mode==='resume'?'Battle saved.':'Encounter interrupted.'
+   }
    root.hidden=false;display();
    clearInterval(timer);
    timer=setInterval(()=>{
@@ -320,8 +321,8 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
    const fork=r.stops[r.step];
    return panel('coast','The salt trail','Run '+s.count+' · stop '+(r.step+1)+' of 5')+
      routeBar(r)+miniParty(r.party)+
-     '<div class="cp-pack">'+icons.pack+' Pack '+(Object.keys(r.bag).length?cost(r.bag,false):'empty')+'</div>'+
-     (r.bonus.length?note(r.bonus.join(' · ')):'')+
+     '<div class="cp-pack">'+icons.pack+' Pack '+(Object.keys(r.bag||{}).length?cost(r.bag,false):'empty')+'</div>'+
+     (r.bonus?.length?note(r.bonus.join(' · ')):'')+
      heading(fork.length===1?'Last crossing':'Choose a route')+
      fork.map((o,i)=>card('<div><strong>'+o.name+'</strong>'+note(effect(o))+cost(o.loot,false)+'</div>',btn('route:'+r.step+':'+i,o.enemies?'Battle':'Visit',false,'cp-gold'))).join('')+
      btn('go:leave','Retreat',false,'cp-wide')
@@ -613,15 +614,25 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
      if(bound){
        adoptSnapshot();
        if(!s.birdForm){
-         const tokens={generation:snapshotView.generation,rev:snapshotView.rev==null?0:snapshotView.rev};
-         const chooser=typeof globalThis.BirdChoice?.choose==='function'?globalThis.BirdChoice:typeof BirdChoice?.choose==='function'?BirdChoice:null;
-         const choose=chooser?()=>chooser.choose():undefined;
-         const result=typeof bound.chooseBirdAppearance==='function'
-           ?await bound.chooseBirdAppearance({...tokens,choose})
-           :await bound.meetBird({...tokens,plumage:await chooser.choose()});
-         adoptSnapshot();
-         if(result?.status!=='ok'&&!s.birdForm)throw Error(result?.reason||'bird-choice-failed');
-         refresh()
+         if(birdChoice)return birdChoice;
+         if(!canMutate())throw Error('bird-choice-unavailable');
+         const tokens={generation:snapshotView.generation,rev:snapshotView.rev??0};
+         birdChoice=(async()=>{
+           let result;
+           if(typeof bound.chooseBirdAppearance==='function'){
+             result=await bound.chooseBirdAppearance({...tokens,signal:lifetime.signal})
+           }else{
+             const plumage=await window.BirdChoice.choose();
+             if(dead)throw Error('camp-destroyed');
+             result=await bound.meetBird({...tokens,plumage})
+           }
+           if(dead)throw Error('camp-destroyed');
+           adoptSnapshot();
+           if(result?.status!=='ok'||!s.birdForm)throw Error(result?.reason||'bird-choice-failed');
+           refresh();
+           return {id:'visitor',species:'bird',plumage:s.birdForm}
+         })();
+         try{return await birdChoice}finally{birdChoice=null}
        }
        return {id:'visitor',species:'bird',plumage:s.birdForm}
      }
@@ -634,6 +645,7 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
          adoptSnapshot();
          if(!s.birdForm)throw Error('Choose a bird before recruitment');
          if(!unlocked('visitor')){
+           if(!canMutate())throw Error('recruit-unavailable');
            const tokens={generation:snapshotView.generation,rev:snapshotView.rev==null?0:snapshotView.rev};
            const result=await bound.recruitBird({...tokens,name});
            adoptSnapshot();
@@ -656,7 +668,7 @@ window.createCamp=function({root,hero,battle,refresh=()=>{},runtime,adapter}={})
    getHomes:()=>{if(bound)adoptSnapshot();return {...s.homes}},
    hasRun:()=>{if(bound)adoptSnapshot();return !!s.run},
    destroy(){
-     dead=true;clearInterval(timer);root.removeEventListener('click',click);window.removeEventListener('keydown',back,true);
+     dead=true;lifetime?.abort();clearInterval(timer);root.removeEventListener('click',click);window.removeEventListener('keydown',back,true);
      root.hidden=true;root.replaceChildren()
    }
  }
