@@ -389,8 +389,8 @@ test('wrong enemy kinds and stats', () => {
   expectMode(deepFreeze(mutate(s, (x) => { x.run.checkpoint.combatants[2].focus = 1; })), 'retry', 'combatant-enemy-fields-invalid');
   const buffed = deepFreeze(mutate(s, (x) => { x.run.checkpoint.combatants[2].atk = 99; }));
   expectMode(buffed, 'retry', 'combatant-enemy-stats-mismatch');
-  expectMode(buffed, 'resume', null, {}); // without definitions only structure is checked
-  expectMode(deepFreeze(s), 'retry', 'enemy-definition-missing', { enemyDefinitions: { mimosa: ENEMY_DEFS.mimosa } });
+  expectMode(buffed, 'retry', 'combatant-enemy-stats-mismatch', {});
+  expectMode(deepFreeze(s), 'blocked', 'enemy-definition-missing', { enemyDefinitions: { mimosa: ENEMY_DEFS.mimosa } });
 });
 
 test('party stats must match the expedition snapshot', () => {
@@ -416,7 +416,7 @@ test('invalid HP, Focus, speed and turn counters', () => {
   expectMode(c((cs) => { cs[2].speed = -17; }), 'retry');
   expectMode(c((cs) => { cs[0].turnsTaken = -1; }), 'retry', 'combatant-turns-invalid');
   expectMode(c((cs) => { cs[0].turnsTaken = 1.5; }), 'retry', 'combatant-turns-invalid');
-  expectMode(c((cs) => { cs[0].turnsTaken = Number.MAX_SAFE_INTEGER; }), 'retry', 'combatant-turns-invalid');
+  expectMode(c((cs) => { cs[0].turnsTaken = Number.MAX_SAFE_INTEGER; }), 'blocked', 'turn-limit');
   expectMode(c((cs) => { cs[0].nextAt = NaN; }), 'retry', 'combatant-next-at-invalid');
   expectMode(c((cs) => { cs[0].nextAt = -1; }), 'retry', 'combatant-next-at-invalid');
   expectMode(c((cs) => { cs[0].nextAt = Infinity; }), 'retry', 'combatant-next-at-invalid');
@@ -500,8 +500,9 @@ test('guard state', () => {
   assert.notEqual(s.run.checkpoint.actorSlot, 1);
   expectMode(deepFreeze(s), 'resume');
   // Guard must have expired for the current actor.
-  const actor = s.run.checkpoint.actorSlot;
-  expectMode(deepFreeze(makeTurnSave({ turns: { 0: 1, 1: 1, 4: 1 }, guard: { [actor]: true } })), 'retry', 'actor-guard-not-expired');
+  const expired = makeTurnSave({ turns: { 0: 1, 1: 1, 4: 2 }, guard: { 1: true } });
+  assert.equal(expired.run.checkpoint.actorSlot, 1);
+  expectMode(deepFreeze(expired), "retry", "actor-guard-not-expired");
   // No guard in the initial checkpoint.
   expectMode(deepFreeze(makeTurnSave({ guard: { 1: true } })), 'retry', 'initial-state-invalid');
 });
@@ -637,4 +638,51 @@ test('repeated calls are deterministic', () => {
   const s = deepFreeze(makeTurnSave({ turns: { 0: 3, 1: 2, 4: 4 } }));
   const first = validateCheckpoint(s, OPTS);
   for (let i = 0; i < 100; i++) assert.deepEqual(validateCheckpoint(s, OPTS), first);
+});
+
+import { settleResult } from '../ra-03c/settlement.mjs';
+
+for (const [name, edit] of Object.entries({
+  'lost pending flag': s => s.run.pending = false,
+  'nonboolean pending': s => s.run.pending = 'true',
+  'missing bag': s => delete s.run.bag,
+  'missing loot': s => delete s.run.stops[0][0].loot,
+  'invalid wallet': s => s.wallet.seed = -1,
+  'unsafe revision': s => s.rev = -1,
+  'unknown enemy throughout boundary': s => {
+    s.run.stops[0][0].enemies[0] = s.run.battleStart.enemies[0].kind = 'unknown';
+  },
+  'legacy party entirely down': s => {
+    for (const k of ['id','checkpoint','battleStart','branch']) delete s.run[k];
+    for (const m of s.run.party) m.hp = 0;
+  },
+})) test('block ' + name, () => {
+  const s = makeResultSave();
+  edit(s);
+  expectMode(deepFreeze(s), 'blocked');
+});
+
+test('an enemy cannot guard', () => {
+  const s = makeTurnSave({turns:{4:1},guard:{4:true}});
+  expectMode(s, 'retry');
+});
+
+test('both sides down cannot settle', () => {
+  const s = makeResultSave({outcome:'defeat',withCombatants:true});
+  Object.assign(s.run.checkpoint.combatants.at(-1), {hp:0, down:true});
+  expectMode(s,'retry');
+});
+
+test('JSON recovery through settlement and duplicate acknowledgement', () => {
+  for (const opts of [{}, {step:2}, {outcome:'defeat'}]) {
+    const s = JSON.parse(JSON.stringify(makeResultSave({...opts,withCombatants:true})));
+    expectMode(s,'settle');
+    const {id:runId,step,branch,checkpoint:cp} = s.run;
+    const req = {runId,step,branch,attempt:cp.encounter.attempt,checkpointId:cp.id,resultId:cp.result.resultId};
+    const out = settleResult(s,req);
+    assert.equal(out.status,'committed');
+    const restored = JSON.parse(JSON.stringify(out.save));
+    expectMode(restored,cp.result.terminal ? 'idle':'route');
+    assert.equal(settleResult(restored,req).status,'already-settled');
+  }
 });

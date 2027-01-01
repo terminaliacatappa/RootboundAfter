@@ -4,6 +4,8 @@
 
 import { recoveryMode } from '../ra-01/recovery.mjs';
 
+import { ENEMIES } from './enemies.mjs';
+
 export const MATERIALS = Object.freeze(['wood', 'fibre', 'seed', 'shell']);
 export const MAX_PARTY = 4;
 export const FIRST_ENEMY_SLOT = 4;
@@ -117,6 +119,7 @@ function checkReceiptsAgainstRun(receipts, run) {
     if (r.terminal) reject('receipt-terminal-for-active-run');
     if (r.step === run.step) reject('encounter-already-settled');
     if (r.step > run.step) reject('receipt-ahead-of-run');
+    if (!run.stops[r.step]?.[r.branch]?.enemies) reject('receipt-branch-invalid');
   }
 }
 
@@ -132,7 +135,7 @@ function checkSnapshot(run) {
       if (!isPlainObject(stop)) reject('run-stops-invalid');
       if (has(stop, 'enemies') && (!Array.isArray(stop.enemies) || stop.enemies.length === 0
         || !stop.enemies.every(isNonBlankString))) reject('run-stop-enemies-invalid');
-      if (has(stop, 'loot')) checkMaterials(stop.loot, 'run-stop-loot-invalid');
+      checkMaterials(stop.loot, 'run-stop-loot-invalid');
     }
   }
   if (!Array.isArray(run.party) || run.party.length === 0 || run.party.length > MAX_PARTY) {
@@ -148,7 +151,7 @@ function checkSnapshot(run) {
       reject('run-party-stats-invalid');
     }
   }
-  if (has(run, 'bag')) checkMaterials(run.bag, 'run-bag-invalid');
+  checkMaterials(run.bag, 'run-bag-invalid');
   if (has(run, 'bonus') && !Array.isArray(run.bonus)) reject('run-bonus-invalid');
 }
 
@@ -199,6 +202,7 @@ function checkCombatants(cp, entrants, bs, enemyDefs, { initial }) {
   bs.enemies.forEach((e, i) => {
     const c = bySlot.get(FIRST_ENEMY_SLOT + i);
     if (!c || c.side !== 'enemy' || c.kind !== e.kind) reject('combatant-enemy-mismatch');
+    if (c.guard === true) reject('enemy-guard-invalid');
     if (has(c, 'focus') || has(c, 'residentId')) reject('combatant-enemy-fields-invalid');
     if (!isPositiveCount(c.maxHp) || !isFiniteNonNegative(c.atk) || !isFiniteNonNegative(c.def)) {
       reject('combatant-enemy-stats-invalid');
@@ -218,7 +222,8 @@ function checkCombatants(cp, entrants, bs, enemyDefs, { initial }) {
     if (typeof c.down !== 'boolean' || c.down !== (c.hp === 0)) reject('combatant-down-invalid');
     if (typeof c.guard !== 'boolean') reject('combatant-guard-invalid');
     if (!isPositiveFinite(c.speed)) reject('combatant-speed-invalid');
-    if (!isCount(c.turnsTaken) || c.turnsTaken > MAX_TURNS_PER_COMBATANT) reject('combatant-turns-invalid');
+    if (!isCount(c.turnsTaken)) reject('combatant-turns-invalid');
+    if (c.turnsTaken > MAX_TURNS_PER_COMBATANT) reject('turn-limit');
     if (!isFiniteNonNegative(c.nextAt)) reject('combatant-next-at-invalid');
     if (c.nextAt !== accumulatedNextAt(c.speed, c.turnsTaken)) reject('combatant-next-at-mismatch');
     turnSum += c.turnsTaken;
@@ -239,7 +244,7 @@ function checkTurn(cp, key, attempt, entrants, bs, enemyDefs) {
   const initial = cp.seq === 0;
   if (initial && cp.id !== bs.initialCheckpointId) reject('initial-id-mismatch');
   if (initial ? cp.lastAction !== null : !isPlainObject(cp.lastAction)) reject('last-action-invalid');
-  if (!initial && has(cp.lastAction, 'seq') && cp.lastAction.seq !== cp.seq) reject('last-action-invalid');
+  if (!initial && cp.lastAction.seq !== cp.seq) reject('last-action-invalid');
   const list = checkCombatants(cp, entrants, bs, enemyDefs, { initial });
   const party = list.filter((c) => c.side === 'party');
   const foes = list.filter((c) => c.side === 'enemy');
@@ -286,6 +291,7 @@ function checkResult(cp, key, attempt, entrants, bs, enemyDefs, isFinal) {
       if (c.hp !== p.hp || c.focus !== p.focus) reject('result-combatants-party-mismatch');
     }
     if (r.outcome === 'victory' && foes.some((c) => c.hp > 0)) reject('result-victory-enemy-standing');
+    if (r.outcome === 'defeat' && !foes.some(c => c.hp > 0)) reject('result-no-survivors');
     if (r.outcome === 'defeat' && party.some((c) => c.hp > 0)) reject('result-defeat-party-standing');
   }
 }
@@ -321,7 +327,7 @@ export function validateCheckpoint(save, options) {
 
 function classify(save, options) {
   if (!isPlainObject(save)) return fail('blocked', 'save-malformed');
-  let enemyDefs = null;
+  let enemyDefs = ENEMIES;
   if (options !== undefined) {
     if (!isPlainObject(options)) return fail('blocked', 'options-malformed');
     if (options.enemyDefinitions !== undefined) {
@@ -332,10 +338,13 @@ function classify(save, options) {
 
   const receipts = readReceipts(save);
   const run = save.run;
+  if (run != null && !isPlainObject(run)) return fail('blocked', 'run-malformed');
+  checkMaterials(save.wallet, 'wallet-invalid');
+  if (has(save,'rev') && !isCount(save.rev)) reject('rev-invalid');
   if (run === undefined || run === null) {
     return recoveryMode(run) === 'idle' ? ok('idle') : fail('blocked', 'classifier-disagreement');
   }
-  if (!isPlainObject(run)) return fail('blocked', 'run-malformed');
+
 
   // Never downgrade a newer checkpoint, pending or not.
   const cp = run.checkpoint;
@@ -347,7 +356,19 @@ function classify(save, options) {
   checkReceiptsAgainstRun(receipts, run);
 
   const base = recoveryMode(run);
-  if (base === 'route') return ok('route');
+  if (typeof run.pending !== 'boolean') reject('pending-invalid');
+  if (has(run,'id') && !isNonBlankString(run.id)) reject('run-id-invalid');
+  if (!isCount(save.wins)) reject('wins-invalid');
+  for (const fork of run.stops) for (const stop of fork) {
+    for (const kind of stop.enemies ?? []) {
+      if (!has(enemyDefs, kind) || !isPlainObject(enemyDefs[kind])) reject('enemy-definition-missing');
+    }
+  }
+  if (base === 'route') {
+    if (cp != null || run.battleStart != null || run.branch != null) reject('route-with-battle');
+    return ok('route');
+  }
+  if (!run.party.some(m => m.hp > 0)) reject('run-no-living-entrants');
 
   // Pending from here on.
   const isLegacy = !has(run, 'id') || run.id === undefined;
@@ -358,6 +379,7 @@ function classify(save, options) {
     }
     const fork = run.stops[run.step];
     if (!fork.some((s) => has(s, 'enemies'))) return fail('blocked', 'legacy-pending-without-battle');
+    if (run.branch != null) reject('legacy-run-with-modern-data');
     return fail('retry', 'legacy-pending-encounter');
   }
 
@@ -380,7 +402,7 @@ function classify(save, options) {
   try {
     checkPayload(run, key, bs, entrants, enemyDefs, isFinal);
   } catch (e) {
-    if (e instanceof Reject) return fail('retry', e.reason);
+    if (e instanceof Reject) return fail(e.reason === 'turn-limit' ? 'blocked' : 'retry', e.reason);
     throw e;
   }
   return ok(base);
