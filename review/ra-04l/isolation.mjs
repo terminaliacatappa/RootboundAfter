@@ -22,9 +22,8 @@ function requireBackend(backend) {
  * Injected storage for the approved runtime. The runtime still asks for
  * SAVE_KEY; this wrapper stores that payload under PLAYTEST_SAVE_KEY only.
  */
-export function createPlaytestStorage(backend, {
-  playtestKey = PLAYTEST_SAVE_KEY,
-} = {}) {
+export function createPlaytestStorage(backend) {
+  const playtestKey = PLAYTEST_SAVE_KEY;
   const store = requireBackend(backend);
   const reads = [];
   const writes = [];
@@ -35,7 +34,7 @@ export function createPlaytestStorage(backend, {
     getItem(key) {
       reads.push(key);
       if (key !== SAVE_KEY) return null;
-      return store.getItem(playtestKey);
+      return store.getItem(PLAYTEST_SAVE_KEY);
     },
     setItem(key, value) {
       writes.push(key);
@@ -48,9 +47,9 @@ export function createPlaytestStorage(backend, {
   return api;
 }
 
-export function peekPlaytestSave(backend, playtestKey = PLAYTEST_SAVE_KEY) {
+export function peekPlaytestSave(backend) {
   const store = requireBackend(backend);
-  return store.getItem(playtestKey);
+  return store.getItem(PLAYTEST_SAVE_KEY);
 }
 
 /**
@@ -58,30 +57,27 @@ export function peekPlaytestSave(backend, playtestKey = PLAYTEST_SAVE_KEY) {
  * this wrapper holds PLAYTEST_WRITER_LOCK instead, and remaps query results so
  * conflict detection continues to work.
  */
-export function createPlaytestLocks(locks, {
-  playtestLock = PLAYTEST_WRITER_LOCK,
-} = {}) {
+export function createPlaytestLocks(locks) {
+  const playtestLock = PLAYTEST_WRITER_LOCK;
   if (!locks || typeof locks.request !== 'function') return locks ?? null;
   return {
     playtestLock,
     async request(name, options, callback) {
-      const mapped = name === WRITER_LOCK ? playtestLock : name;
-      return locks.request(mapped, options, callback);
+      if (name !== WRITER_LOCK) throw new Error('Unexpected lock name');
+      return locks.request(playtestLock, options, callback);
     },
     async query() {
       if (typeof locks.query !== 'function') {
         return { held: [], pending: [] };
       }
       const snapshot = await locks.query();
-      const remap = (entry) => {
-        if (!entry || typeof entry !== 'object') return entry;
-        if (entry.name !== playtestLock) return entry;
-        return { ...entry, name: WRITER_LOCK };
-      };
+      const scoped = entries => Array.isArray(entries)
+        ? entries.filter(entry => entry?.name === playtestLock)
+          .map(entry => ({ ...entry, name: WRITER_LOCK }))
+        : [];
       return {
-        ...snapshot,
-        held: Array.isArray(snapshot?.held) ? snapshot.held.map(remap) : [],
-        pending: Array.isArray(snapshot?.pending) ? snapshot.pending.map(remap) : [],
+        held: scoped(snapshot?.held),
+        pending: scoped(snapshot?.pending),
       };
     },
   };
