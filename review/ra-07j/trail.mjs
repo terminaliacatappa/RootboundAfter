@@ -124,6 +124,25 @@ function openTactics(){
 $('map').onclick=()=>show(true);
 const actionButton=$('inspect');
 let attacking=null;
+// WebKit can treat consecutive releases as zoom, even with touch-action:none.
+// Cancel its synthesized click on the play surface. Attack already runs on
+// pointerdown/up, so only forward taps for the other click-based controls.
+const gameSurface=e=>e.target===screen||e.target.closest('button:not(dialog button)');
+const cancelGesture=e=>{
+ if(gameSurface(e)&&e.cancelable)e.preventDefault();
+};
+for(const type of ['gesturestart','gesturechange','dblclick']){
+ document.addEventListener(type,cancelGesture,{capture:true,passive:false});
+}
+document.addEventListener('touchend',e=>{
+ const target=gameSurface(e);
+ if(!target||!e.cancelable)return;
+ e.preventDefault();
+ if(target===true||target.disabled||!target.isConnected)return;
+ if(target===actionButton&&!target.hasAttribute('data-interact'))return;
+ const finger=e.changedTouches[0];
+ if(finger&&target.contains(document.elementFromPoint(finger.clientX,finger.clientY)))target.click();
+},{capture:true,passive:false});
 actionButton.onpointerdown=e=>{
  if(e.button!==0||attacking!==null||!(state?.mode==='combat'||inReach()))return;
  attacking=e.pointerId;
