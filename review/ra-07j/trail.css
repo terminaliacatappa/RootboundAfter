@@ -18,7 +18,7 @@ svg{width:26px;display:block;margin:auto}
 .member b i{display:block;height:100%;background:#ff826b}
 .member small{letter-spacing:0;margin:0;color:#ffe6a0}
 #banner{position:fixed;left:50%;top:calc(148px + env(safe-area-inset-top));translate:-50% 0;padding:8px 12px;font-size:14px;pointer-events:none;z-index:3}
-#hint{position:fixed;bottom:calc(28px + env(safe-area-inset-bottom));left:50%;translate:-50% 0;white-space:nowrap;padding:12px 16px;font-size:15px;pointer-events:none}
+#hint{position:fixed;bottom:calc(6px + env(safe-area-inset-bottom));left:50%;translate:-50% 0;white-space:nowrap;padding:7px 12px;font-size:14px;pointer-events:none}
 :root{
  --edge:calc(env(safe-area-inset-right,0px) + clamp(20px,7vw,40px));
  --base:calc(env(safe-area-inset-bottom,0px) + clamp(46px,8dvh,86px));
@@ -36,15 +36,20 @@ svg{width:26px;display:block;margin:auto}
 #inspect{right:var(--edge);bottom:var(--base);width:var(--main);height:var(--main);background:#ffd280;color:#39271b;border:3px solid #fff0b9;font-size:16px}
 #inspect svg,#guard svg,#skill svg{margin:0}
 #inspect svg{width:32px}
-#inspect[data-inspect] svg{display:none}
+#inspect:not([data-interact]) .interact,#inspect[data-interact] svg:first-child{display:none}
+#inspect[data-interact]{font-size:14px}
+#combat button:disabled,#inspect:disabled{opacity:.38;cursor:default;transform:none}
+@media(prefers-reduced-motion:no-preference){
+ #combat button,#inspect{transition:opacity 130ms ease-out}
+}
 #guard,#skill{border-width:2px}
 #guard svg,#skill svg{width:22px}
 #guard{right:calc(var(--edge) + var(--main) + 12px);bottom:calc(var(--base) + 3px);background:#20546a;border-color:#addbec}
 #skill{right:calc(var(--edge) + 12px);bottom:calc(var(--base) + var(--main) + 12px);background:#16554a;border-color:#9df5d4}
 #skill:disabled{background:#1f3933ed;color:#a4bbad;border-color:#688b7c}
 #tactics{position:fixed;right:calc(72px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));font-size:12px;padding:4px}
-body:has(#combat:not([hidden])) header div{max-width:calc(100vw - 182px);white-space:nowrap;overflow:hidden}
-@media(max-height:480px){:root{--base:calc(14px + env(safe-area-inset-bottom));--main:76px;--minor:60px}}
+header div{max-width:calc(100vw - 182px);white-space:nowrap;overflow:hidden}
+@media(max-height:480px){#hint{left:12px;translate:none}:root{--base:calc(14px + env(safe-area-inset-bottom));--main:76px;--minor:60px}}
 #stick{position:fixed;pointer-events:none;width:90px;height:90px;translate:-50% -50%;border:2px solid #ffebb49c;border-radius:50%;background:#11352c85}
 #stick i{position:absolute;inset:23px;border:2px solid #ffe5ad;background:#386154de;border-radius:50%}
 dialog{color:#fff0c7;width:min(90vw,364px);max-height:90dvh;padding:16px;overflow:auto;touch-action:pan-y}

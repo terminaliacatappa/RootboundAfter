@@ -139,7 +139,7 @@ actionButton.onpointerup=actionButton.onpointercancel=actionButton.onlostpointer
 actionButton.onclick=e=>{
  if(state.mode==='combat'||inReach()){
   if(!e.detail){controls.pressAttack();controls.releaseAttack()}
- }else if(!e.detail||!actionButton.hidden)show(false);
+ }else if(actionButton.hasAttribute('data-interact'))show(false);
 };
 $('close').onclick=()=>panel.close();
 $('guard').onclick=()=>{if(state.mode==='combat')controls.pressGuard()};
@@ -632,18 +632,18 @@ function paint(){
  }
  const i=nearby(p);
  const ambush=inReach();
- $('combat').hidden=!combat;
- $('inspect').hidden=combat||ambush?false:i<0;
- const label=combat||ambush?'Attack':'Inspect';
+ const interact=state.mode==='explore'&&i>=0&&!ambush;
+ const label=interact?'Interact':'Attack';
  if($('actionLabel').textContent!==label){
   $('actionLabel').textContent=label;
-  actionButton.toggleAttribute('data-inspect',label==='Inspect');
+  actionButton.toggleAttribute('data-interact',interact);
  }
- if(combat){
-  const actor=leader();
-  $('skill').disabled=!available(state.arena,{...actor,attackTicks:0,recoveryTicks:0});
-  $('skillLabel').textContent=skillName(actor)||'Skill';
- }
+ actionButton.disabled=!(combat||ambush||interact);
+ $('guard').disabled=!combat;
+ $('tactics').disabled=!combat;
+ $('skill').disabled=!combat||!available(state.arena,{...p,attackTicks:0,recoveryTicks:0});
+ const skill=skillName(p)||'Skill';
+ if($('skillLabel').textContent!==skill)$('skillLabel').textContent=skill;
  $('hint').hidden=time>5||i>=0||!!controls.pointer||combat||ambush;
  const name=combat?'Encounter':ambush?'In reach':i>=0?sites[i][2]:p.y<460?'Harbour ridge':p.x<440?'Barracks trail':p.x>890?'Eastern track':'The old footpath';
  if($('place').textContent!==name)$('place').textContent=name;
