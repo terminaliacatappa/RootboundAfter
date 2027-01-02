@@ -76,6 +76,12 @@ function paintParty() {
   const debug = params.has('debug') && !params.has('baseline');
   $('loadout').hidden = !debug;
   if (debug && p) $('loadout').textContent = `${p.name}: ${PROVISIONAL.gear[p.gear]?.name || 'None'} · reach ${p.reach} · recovery ${p.recoveryShown} · dodge ${p.dodgeCooldown}`;
+  const ended = !!run()?.result;
+  if (ended || s.choice) {
+    $('instincts').hidden = true;
+    $('instincts').textContent = '';
+    return;
+  }
   const record = s.instincts?.[p?.id];
   const bits = [];
   const who = p?.name || 'This cat';
@@ -87,8 +93,8 @@ function paintParty() {
     else if (spec.dodgeReduction) bits.push(`${who}: ${spec.label} rank ${rank} · dodge wait -${Math.round(100 * (spec.dodgeReduction + (rank - 1) * (spec.rankDodge || 0)))}%`);
     else if (spec.skillReach) bits.push(`${who}: ${spec.label} rank ${rank} · skill reach +${spec.skillReach + (rank - 1) * (spec.rankSkill || 0)} px`);
   }
-  if (s.rescue?.carriedBy === p?.id) bits.push('Carrying · slower, shorter reach');
-  else if (s.rescue?.carriedBy) bits.push('Companion carrying');
+  if (!s.rescue?.extracted && s.rescue?.carriedBy === p?.id) bits.push('Carrying · slower, shorter reach');
+  else if (!s.rescue?.extracted && s.rescue?.carriedBy) bits.push('Companion carrying');
   $('instincts').hidden = bits.length === 0;
   $('instincts').textContent = bits.join(' · ');
 }
@@ -96,6 +102,7 @@ function paintChoices() {
   const box = $('choices');
   const choice = state()?.choice;
   if (!choice || frame.status !== 'playing') { box.hidden = true; box.replaceChildren(); return; }
+  $('banner').hidden = true;
   box.hidden = false;
   box.replaceChildren(...choice.options.map(id => {
     const button = document.createElement('button');
@@ -433,7 +440,7 @@ function paint() {
   const place = nearSite()?.name || here?.name || (nearest && nearest.d < 210 ? nearest.room.name : null);
   if (place) lastPlace = place;
   $('place').textContent = place || lastPlace || 'The path';
-  if (time > bannerUntil || s.choice) $('banner').hidden = true;
+  if (s.choice || time > bannerUntil) $('banner').hidden = true;
   if (window.__ra08) {
     window.__ra08.state = s; window.__ra08.frame = frame; window.__ra08.mode = s.mode; window.__ra08.cam = cam;
     window.__ra08.p = p; window.__ra08.seed = seed;

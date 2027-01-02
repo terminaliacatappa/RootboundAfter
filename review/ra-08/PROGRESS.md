@@ -6,24 +6,23 @@ Playable page: `/review/ra-08/?seed=ra-08`
 ## Done
 
 - Rooms use irregular clearings, a curved road and bent trails, with Old Footpath foliage, ruins, landmarks and trail signs.
-- Courts and halls carry worn cracks, leaf litter and packed-earth wear in the Old Footpath palette.
 - Encounter plants stand clear of breakables and warn through body pose.
 - Instinct choices use functional names, ranks and numerical effects.
-- Rescue shows a lying injured cat, then a carried cat on the carrier, with reduced carrier effectiveness.
+- The injured cat is drawn lying at the trailhead, and rides on the carrier after Carry.
+- Carrying slows the carrier and shortens reach. The carrying line clears after extraction.
 - Directional dodge keeps i-frames, cooldown and no stamina. Dodge and Flurry use distinct body poses.
-- Browser paths cover every room, reload, defeat, rescue extraction, Instinct upgrade and evolution.
-- Player-facing combat warnings use plant body poses. Detached attack lines are gone.
 - Player view hides the debug stat line. Instinct ids stay in provisional config only.
-- Frozen camera snapping keeps combat, Instinct and carrier baselines stable.
+- Instinct status and banners stay off the choice buttons.
+- Browser paths cover every room, reload, defeat, rescue extraction, Instinct upgrade and evolution.
+- Unit tests: 21 passed. Playtest and visual verify passed on this checkpoint.
 
 ## In progress
 
-- Rechecking player-tester paths: injured cat always visible, carrying readable, no debug text, every exit/defeat/extraction/rescue/upgrade/evolution/reload path.
-- Refreshing movement, combat, dodge, skill, warning, Instinct, rescue, extract and defeat clips.
+- Player-tester pass: keep the injured cat readable on the ground and while carried, keep the player UI free of debug text, and keep every room path reliable.
 
 ## Next
 
-- Keep the injured cat readable on the ground and while carried.
-- Confirm player UI has no debug text, NaN values or placeholder ids.
-- Re-run unit tests, browser playtest, visual regression and 4x frame cost.
-- Push the playable checkpoint and finish the handoff.
+- Recheck carrying in combat and on the return walk.
+- Harden the room walker if a path check flakes.
+- Push the next checkpoint, then finish the handoff with refreshed clips and stills.
+- Physical phone checks remain outstanding.

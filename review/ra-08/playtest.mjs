@@ -357,13 +357,14 @@ for (const vp of viewports) {
   await fight(page);
   const evoVisible = await page.locator('#choices').isVisible();
   const evoText = evoVisible ? await page.locator('#choices').innerText() : '';
+  const choiceHudClear = evoVisible ? await page.evaluate(() => document.getElementById('instincts').hidden && document.getElementById('banner').hidden) : true;
   if (evoVisible) {
     await page.locator('#choices button').nth(1).click();
     await page.waitForTimeout(160);
     if (await page.locator('#choices').isVisible()) await page.locator('#choices button').nth(0).click();
   }
   const evolved = await page.evaluate(() => window.__ra08.state.instincts.hero);
-  report.push({evolution: {evoVisible, evoText, evolved, upgraded: (evolved?.owned?.PLACEHOLDER_INSTINCT_REACH || 0) >= 1}});
+  report.push({evolution: {evoVisible, evoText, evolved, upgraded: (evolved?.owned?.PLACEHOLDER_INSTINCT_REACH || 0) >= 1, choiceHudClear}});
   await page.close();
 }
 
@@ -378,7 +379,14 @@ for (const vp of viewports) {
   if (await page.locator('#tactics').isEnabled()) await page.locator('#tactics').click();
   await page.waitForTimeout(300);
   const result = await page.evaluate(() => window.__ra08.frame.run?.result || null);
-  report.push({rescueExtract: {carried, result, again: await page.locator('#again').isVisible()}});
+  const carryingHud = await page.evaluate(() => ({
+    hidden: document.getElementById('instincts').hidden,
+    text: document.getElementById('instincts').textContent,
+  }));
+  report.push({rescueExtract: {
+    carried, result, again: await page.locator('#again').isVisible(),
+    carryingHudCleared: carryingHud.hidden || !/Carrying/.test(carryingHud.text),
+  }});
   await page.close();
 }
 
@@ -469,5 +477,5 @@ for (const vp of viewports) {
 
 await browser.close();
 console.log(JSON.stringify(report, null, 2));
-const bad = report.some(r => r.failed?.length || r.baseline && r.result === 'diff' || r.reload && !r.reload.movedBack || r.defeat && (r.defeat.kind !== 'defeat' || !r.again) || r.reducedMotion === false || r.rescueExtract && (r.rescueExtract.carried !== 'hero' || r.rescueExtract.result?.kind !== 'extract' || !r.rescueExtract.result?.rescued) || r.evolution && !r.evolution.evolved?.evolved || r.playerUi && (!r.playerUi.debugHidden || !r.playerUi.clean) || r.dodge && (r.dodge.dx < 18 || r.dodge.leftDx > -18 || r.dodge.stickDx < 0.9 || Math.abs(r.dodge.stickDy) > 0.1 || r.dodge.invuln < 1 || r.dodge.cooldown < 20 || r.dodge.stamina != null));
+const bad = report.some(r => r.failed?.length || r.baseline && r.result === 'diff' || r.reload && !r.reload.movedBack || r.defeat && (r.defeat.kind !== 'defeat' || !r.again) || r.reducedMotion === false || r.rescueExtract && (r.rescueExtract.carried !== 'hero' || r.rescueExtract.result?.kind !== 'extract' || !r.rescueExtract.result?.rescued || r.rescueExtract.carryingHudCleared === false) || r.evolution && (!r.evolution.evolved?.evolved || r.evolution.choiceHudClear === false) || r.playerUi && (!r.playerUi.debugHidden || !r.playerUi.clean) || r.dodge && (r.dodge.dx < 18 || r.dodge.leftDx > -18 || r.dodge.stickDx < 0.9 || Math.abs(r.dodge.stickDy) > 0.1 || r.dodge.invuln < 1 || r.dodge.cooldown < 20 || r.dodge.stamina != null));
 if (bad) process.exit(1);
