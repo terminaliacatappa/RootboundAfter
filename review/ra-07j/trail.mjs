@@ -32,7 +32,7 @@ const morphCache=new Map();
 const warnHold=new Map();
 
 function leader(){return state.party.find(a=>a.id===state.playerId)||state.party[0]}
-function reset(){controls.reset();stick.hidden=true}
+function reset(){attacking=null;controls.reset();stick.hidden=true}
 function inReach(){return state.mode==='explore'&&(state.awareness||[]).some(c=>c.inReach)}
 function resize(){
  const {width,height}=view(screen.clientWidth,screen.clientHeight);
@@ -122,14 +122,25 @@ function openTactics(){
  editor.showModal();
 }
 $('map').onclick=()=>show(true);
-$('inspect').onclick=()=>{
- if(state.mode==='combat'||inReach()){controls.pressAttack();controls.releaseAttack();return}
- show(false);
+const actionButton=$('inspect');
+let attacking=null;
+actionButton.onpointerdown=e=>{
+ if(e.button!==0||attacking!==null||!(state?.mode==='combat'||inReach()))return;
+ attacking=e.pointerId;
+ actionButton.setPointerCapture(attacking);
+ controls.pressAttack();
+ e.preventDefault();
 };
-$('inspect').onpointerdown=e=>{
- if(state?.mode==='combat'||inReach()){controls.pressAttack();e.preventDefault()}
+actionButton.onpointerup=actionButton.onpointercancel=actionButton.onlostpointercapture=e=>{
+ if(e.pointerId!==attacking)return;
+ attacking=null;
+ controls.releaseAttack();
 };
-$('inspect').onpointerup=$('inspect').onpointercancel=()=>controls.releaseAttack();
+actionButton.onclick=e=>{
+ if(state.mode==='combat'||inReach()){
+  if(!e.detail){controls.pressAttack();controls.releaseAttack()}
+ }else if(!e.detail||!actionButton.hidden)show(false);
+};
 $('close').onclick=()=>panel.close();
 $('guard').onclick=()=>{if(state.mode==='combat')controls.pressGuard()};
 $('skill').onclick=()=>{if(state.mode==='combat')controls.pressSkill()};
@@ -623,11 +634,15 @@ function paint(){
  const ambush=inReach();
  $('combat').hidden=!combat;
  $('inspect').hidden=combat||ambush?false:i<0;
- $('inspect').textContent=combat||ambush?'Attack':'Inspect';
+ const label=combat||ambush?'Attack':'Inspect';
+ if($('actionLabel').textContent!==label){
+  $('actionLabel').textContent=label;
+  actionButton.toggleAttribute('data-inspect',label==='Inspect');
+ }
  if(combat){
   const actor=leader();
   $('skill').disabled=!available(state.arena,{...actor,attackTicks:0,recoveryTicks:0});
-  $('skill').textContent=skillName(actor)||'Skill';
+  $('skillLabel').textContent=skillName(actor)||'Skill';
  }
  $('hint').hidden=time>5||i>=0||!!controls.pointer||combat||ambush;
  const name=combat?'Encounter':ambush?'In reach':i>=0?sites[i][2]:p.y<460?'Harbour ridge':p.x<440?'Barracks trail':p.x>890?'Eastern track':'The old footpath';
