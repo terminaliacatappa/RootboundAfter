@@ -1,3 +1,4 @@
+import {dodgeStatus,DODGE} from '../ra-07d/dodge.mjs';
 import {clearings,road,roadX,trails,sites,nearby,clamp,follow,view} from './world.mjs';
 import {landscape} from './landscape.mjs';
 import {createMotion} from '../ra-04l/park.mjs';
@@ -140,7 +141,7 @@ document.addEventListener('touchend',e=>{
  if(!target||!e.cancelable)return;
  e.preventDefault();
  if(target===true||target.disabled||!target.isConnected)return;
- if(target===actionButton)return;
+ if(target===actionButton||target===$('dodge'))return;
  const finger=e.changedTouches[0];
  if(finger&&target.contains(document.elementFromPoint(finger.clientX,finger.clientY)))target.click();
 },{capture:true,passive:false});
@@ -160,7 +161,13 @@ actionButton.onclick=e=>{
  if(!e.detail){controls.pressAttack();controls.releaseAttack()}
 };
 $('close').onclick=()=>panel.close();
-$('guard').onclick=()=>{if(state.mode==='combat')controls.pressGuard()};
+const dodgeButton=$('dodge');
+dodgeButton.onpointerdown=e=>{
+ if(e.button!==0||dodgeButton.disabled)return;
+ e.preventDefault();
+ controls.pressDodge();
+};
+dodgeButton.onclick=e=>{if(!e.detail)controls.pressDodge()};
 $('skill').onclick=()=>{if(state.mode==='combat')controls.pressSkill()};
 $('tactics').onclick=openTactics;
 $('done').onclick=()=>editor.close();
@@ -190,7 +197,7 @@ window.onkeydown=e=>{
   else show(false);
  }
  if(!e.repeat&&e.code==='Space'){e.preventDefault();controls.pressAttack()}
- if(!e.repeat&&e.code==='KeyG')controls.pressGuard();
+ if(!e.repeat&&e.code==='KeyG')controls.pressDodge();
  if(e.code.startsWith('Arrow'))e.preventDefault();
  controls.keyDown(e.code);
 };
@@ -215,7 +222,7 @@ function resolve(a,input){return stepWithSkills(a,input,advanceSkills,terrain)}
 function tick(render){
  const sample=controls.consume();
  const {dx,dy,speed}=readMove(sample);
- const input={moveX:dx,moveY:dy,attackPressed:sample.attackPressed,attackHeld:(sample.attackHeld||sample.keys.has('Space')),guardPressed:sample.guardPressed,skillPressed:false};
+ const input={moveX:dx,moveY:dy,attackPressed:sample.attackPressed,attackHeld:(sample.attackHeld||sample.keys.has('Space')),dodgePressed:sample.dodgePressed,skillPressed:false};
  if(sample.switchToId)input.switchToId=sample.switchToId;
  if(sample.skillPressed&&state.mode==='combat'){
   const actor=leader();
@@ -232,6 +239,7 @@ function tick(render){
  lastTick++;
  applyEvents(anim,result.events.map(e=>({...e,tick:lastTick})),lastTick);
  for(const e of result.events){
+  if(e.type==='dodge-start')anim.swings.delete(e.actorId);
   if(e.type==='engaged')toast(state.opener==='ambush'?'Ambush':'Encounter');
   if(e.type==='alert')toast('The plant has noticed you');
   if(e.type==='ambush')toast('Ambush');
@@ -293,6 +301,12 @@ function makeActors(buffer){
     }
     if(swing){
      r.pose={...r.pose,clip:swing.clip||'Swat',time:swing.time,fromPose:r.cat.pose,blend:Math.min(1,.32+(lastTick-live.start)*.17),runWeight:0,hopWeight:0,lift:0};
+    }
+    if(s.dodge?.id===a.id){
+     const t=(s.dodge.age+1)/DODGE.ticks;
+     const lift=reduced()?0:Math.sin(Math.PI*t);
+     r.pose={...r.pose,clip:'Pounce',time:(.25+.48*t)*(r.cat.clips.Pounce?.dur||1),
+       runWeight:0,hopWeight:0,lift:.13*lift,fromPose:r.cat.pose,blend:.72};
     }
     r.style=style;
     const face=(swing&&r.strikeFace!=null)?r.strikeFace:(r.lookX||0);
@@ -650,7 +664,11 @@ function paint(){
  const ambush=inReach();
  $('interact').hidden=state.mode!=='explore'||i<0;
  actionButton.disabled=state.mode==='defeat';
- $('guard').disabled=!combat;
+ const dodge=dodgeStatus(state);
+ dodgeButton.disabled=!dodge.ready;
+ dodgeButton.style.setProperty('--wait',dodge.ready?'0%':(100*dodge.remaining/dodge.total)+'%');
+ const caption=dodge.remaining>1?(Math.ceil(dodge.remaining/6)/10).toFixed(1)+'s':'Dodge';
+ if(dodgeButton.lastElementChild.textContent!==caption)dodgeButton.lastElementChild.textContent=caption;
  $('tactics').disabled=!combat;
  $('skill').disabled=!combat||!available(state.arena,{...p,attackTicks:0,recoveryTicks:0});
  const skill=skillName(p)||'Skill';

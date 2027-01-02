@@ -1,3 +1,4 @@
+import {dodgeStatus} from '../ra-07d/dodge.mjs';
 // Isolated two-character playtest. No globals, browser startup or campaign imports.
 import {FREDDIE,KAYA} from '../ra-05e/fixtures.mjs';
 import {available,skillName,COST} from '../ra-05g/skills.mjs';
@@ -37,7 +38,7 @@ export function present(view){
   const inspect=exploring?nearby(actor):-1;
   return {status,token,state,actor,events,report:run?.result?runReport(run):null,
     primary:attack?'attack':null,inspect,
-    guard:combat,skill:combat?{name:skillName(actor),cost:COST,enabled:available(state.arena,actor)}:null,
+    dodge:playing?dodgeStatus(state):null,skill:combat?{name:skillName(actor),cost:COST,enabled:available(state.arena,actor)}:null,
     switches:combat?state.party.filter(a=>a.hp>0&&a.id!==actor.id).map(a=>a.id):[],
     exitMarkers:exploring?exits:[],items:run?.items??[]};
 }
@@ -56,7 +57,7 @@ export function controlTick(session,frame,input={}){
     moveX:input.moveX,moveY:input.moveY,aimX:input.aimX,aimY:input.aimY,
     run:input.run,attackPressed:frame.primary==='attack'&&input.attackPressed===true,
     attackHeld:!!continuing&&input.attackHeld===true,
-    guardPressed:frame.guard&&input.guardPressed===true,
+    dodgePressed:frame.dodge?.ready===true&&input.dodgePressed===true,
     skillPressed:frame.skill?.enabled===true&&input.skillPressed===true,
     switchToId:frame.switches.includes(input.switchToId)?input.switchToId:null,
     switchCycle:combat?input.switchCycle:0

@@ -1,3 +1,4 @@
+import {DODGE,cooldownTicks} from '../ra-07d/dodge.mjs';
 import {ENEMIES} from '../ra-03d/enemies.mjs';
 import {savesEqual as same} from '../ra-03f/storage.mjs';
 import {restoreArena,TACTIC_IDS} from '../ra-05e/arena.mjs';
@@ -46,6 +47,21 @@ function field(f,initial){
       Number.isFinite(a.ultimate)&&a.ultimate>=0);
     if(f.tactics&&Object.hasOwn(f.tactics,a.id))check(TACTIC_IDS.includes(f.tactics[a.id]));
   });
+  check(same(f.dodgeReductions,initial.dodgeReductions));
+  check(f.party.every(a=>!a.evading));
+  if(f.dodgeTimers!=null){
+    check(Array.isArray(f.dodgeTimers)&&f.dodgeTimers.length===f.party.length);
+    f.dodgeTimers.forEach((timer,i)=>{
+      if(timer!==null)check(timer.total===cooldownTicks(initial.dodgeReductions?.[i])&&
+        count(timer.remaining)&&timer.remaining>0&&timer.remaining<=timer.total);
+    });
+  }
+  if(f.dodge!=null){
+    const {id,dx,dy,age}=f.dodge;
+    const timer=f.dodgeTimers?.[f.party.findIndex(a=>a.id===id)];
+    check(id===f.playerId&&count(age)&&age<DODGE.ticks&&timer&&timer.total-timer.remaining===age&&
+      Number.isFinite(dx)&&Number.isFinite(dy)&&Math.abs(Math.hypot(dx,dy)-1)<.001);
+  }
   if(f.swing!=null){
     const {age,duration,facingX,facingY}=f.swing;
     check(f.mode==='explore'&&count(age)&&count(duration)&&age<duration&&duration<=512&&

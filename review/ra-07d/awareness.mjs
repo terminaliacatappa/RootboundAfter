@@ -1,3 +1,4 @@
+import {stepDodge,cooldownTicks} from './dodge.mjs';
 import {freeStrike,WINDUP} from './strike.mjs';
 // Opt-in exploration rules. Distances in trail pixels, timers in 60 Hz ticks.
 import {createTrail,travel,engage,stepTrail} from '../ra-07c/encounters.mjs';
@@ -31,12 +32,20 @@ export function clearLine(a,b,blocks){
 }
 
 export function createScout(config){
-  return {...createTrail(config),awareness:[],opener:null};
+  const state={...createTrail(config),awareness:[],opener:null};
+  if(config.dodgeReductions){
+    state.dodgeReductions=state.party.map(a=>{
+      const value=config.dodgeReductions[a.id]??0;
+      cooldownTicks(value);
+      return value;
+    });
+  }
+  return state;
 }
 
 function sense(s,next,blocks){
   const p=leader(next),old=leader(s);
-  const running=Math.hypot(p.x-old.x,p.y-old.y)>2.001;
+  const running=!!s.dodge||Math.hypot(p.x-old.x,p.y-old.y)>2.001;
   const cues=[];
   for(const group of s.groups){
     if(group.cleared)continue;
@@ -58,6 +67,10 @@ function sense(s,next,blocks){
 }
 
 export function stepScout(s,input={},blocks=[],resolve){
+  return stepDodge(s,input,blocks,(state,controls)=>advanceScout(state,controls,blocks,resolve));
+}
+
+function advanceScout(s,input,blocks,resolve){
   if(s.mode!=='explore'){
     if(s.mode==='defeat')return {state:s,events:[]};
     const r=stepTrail(s,input,blocks,resolve);

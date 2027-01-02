@@ -28,7 +28,7 @@ svg{width:26px;display:block;margin:auto}
  --minor:clamp(64px,17vw,76px);
 }
 #combat{pointer-events:none}
-#attack,#interact,#guard,#skill{
+#attack,#interact,#dodge,#skill{
  position:fixed;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;
  touch-action:none;-webkit-touch-callout:none;user-select:none;pointer-events:auto;
  border-radius:50%;width:var(--minor);height:var(--minor);padding:0;
@@ -36,7 +36,7 @@ svg{width:26px;display:block;margin:auto}
  font-size:13px;
 }
 #attack{right:var(--edge);bottom:var(--base);width:var(--main);height:var(--main);background:#ffd280;color:#39271b;border:3px solid #fff0b9;font-size:16px}
-#attack svg,#guard svg,#skill svg{margin:0}
+#attack svg,#dodge svg,#skill svg{margin:0}
 #attack svg{width:32px}
 #interact{right:calc(var(--edge) + var(--main) + 12px);bottom:calc(var(--base) + var(--main) + 4px);font-size:12px;background:#fff1ba;color:#35291d;border-color:#fff9d8}
 #interact svg{width:22px;margin:0}
@@ -44,9 +44,9 @@ svg{width:26px;display:block;margin:auto}
 @media(prefers-reduced-motion:no-preference){
  #combat button,#attack{transition:opacity 130ms ease-out}
 }
-#guard,#skill{border-width:2px}
-#guard svg,#skill svg{width:22px}
-#guard{right:calc(var(--edge) + var(--main) + 12px);bottom:calc(var(--base) + 3px);background:#20546a;border-color:#addbec}
+#dodge,#skill{border-width:2px}
+#dodge svg,#skill svg{width:22px}
+#dodge{right:calc(var(--edge) + var(--main) + 12px);bottom:calc(var(--base) + 3px);background:#20546a;border-color:#addbec}
 #skill{right:calc(var(--edge) + 12px);bottom:calc(var(--base) + var(--main) + 12px);background:#16554a;border-color:#9df5d4}
 #skill:disabled{background:#1f3933ed;color:#a4bbad;border-color:#688b7c}
 #tactics{position:fixed;right:calc(72px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));font-size:12px;padding:4px}
@@ -69,3 +69,8 @@ p{margin-bottom:2px;font-size:16px;line-height:1.5}
 }
 
 #again{position:fixed;left:50%;top:64%;translate:-50% 0;background:#ffd280;color:#39271b;padding:14px 30px}#chart{height:auto;max-height:45dvh}
+
+#dodge{isolation:isolate}
+#combat #dodge:disabled{opacity:.72}
+#dodge::before{content:"";position:absolute;inset:2px;border-radius:50%;background:conic-gradient(#071722ce var(--wait,0%),transparent 0);z-index:-1}
+#dodge span{font-variant-numeric:tabular-nums}

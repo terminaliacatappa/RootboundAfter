@@ -133,6 +133,7 @@ export function stepProjectiles(state, previousParty, events) {
     hits.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     for (const target of hits) {
       projectile.hitIds.push(target.id);
+      if (target.evading) continue;
       events.push({
         type: 'projectile-hit',
         tick: state.tick,

@@ -2,7 +2,7 @@
 export function createControls(){
  const keys=new Set();
  let pointer=null,u=0,v=0;
- let attackHeld=false,attackPressed=false,guardPressed=false,skillPressed=false;
+ let attackHeld=false,attackPressed=false,dodgePressed=false,skillPressed=false;
  let switchToId=null;
  return {
   keys,
@@ -17,17 +17,17 @@ export function createControls(){
   },
   pressAttack(){if(!attackHeld)attackPressed=true;attackHeld=true},
   releaseAttack(){attackHeld=false},
-  pressGuard(){guardPressed=true},
+  pressDodge(){dodgePressed=true},
   pressSkill(){skillPressed=true},
   queueSwitch(id){switchToId=id},
   consume(){
-   const out={attackPressed,attackHeld,guardPressed,skillPressed,switchToId,u,v,pointer:!!pointer,keys};
-   attackPressed=false;guardPressed=false;skillPressed=false;switchToId=null;
+   const out={attackPressed,attackHeld,dodgePressed,skillPressed,switchToId,u,v,pointer:!!pointer,keys};
+   attackPressed=false;dodgePressed=false;skillPressed=false;switchToId=null;
    return out;
   },
   reset(){
    keys.clear();pointer=null;u=v=0;
-   attackHeld=false;attackPressed=false;guardPressed=false;skillPressed=false;switchToId=null;
+   attackHeld=false;attackPressed=false;dodgePressed=false;skillPressed=false;switchToId=null;
   }
  };
 }

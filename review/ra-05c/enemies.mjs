@@ -116,6 +116,7 @@ function resolveVarietyHits(state, enemy, events) {
   hits.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const member of hits) {
     enemy.swingHits.push(member.id);
+    if (member.evading) continue;
     events.push({
       type: 'attack-hit',
       tick: state.tick,
