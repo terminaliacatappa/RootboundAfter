@@ -1,5 +1,5 @@
 import {wet} from './basin.mjs';
-import {formation} from './field.mjs';
+import {formation, walkableSpot} from './field.mjs';
 import {setCompanionTactic} from '../ra-05e/arena.mjs';
 // One RA-08 expedition simulation. No second loop, no camp writes.
 import {FREDDIE, KAYA} from '../ra-05e/fixtures.mjs';
@@ -140,21 +140,33 @@ function travel(field, input, blocks) {
   }
   const trail = field.trail.slice();
   if (!trail.length || distance(p, trail[0]) >= 4) trail.unshift(point(p));
+  const crumbs = trail.slice(0, 96);
   let index = 0;
   let preceding = p;
   for (const a of party) {
     if (!living(a) || a.id === p.id) continue;
     let gap = 0;
-    while (index + 1 < trail.length && gap < 32) {
-      gap += distance(trail[index], trail[index + 1]);
+    while (index + 1 < crumbs.length && gap < 32) {
+      gap += distance(crumbs[index], crumbs[index + 1]);
       index++;
     }
-    const target = formation(p,trail[Math.min(index, trail.length - 1)] || p,a,blocks,field.tactic);
+    const lag = distance(a, p);
+    const breadcrumb = crumbs[Math.min(index, crumbs.length - 1)] || p;
+    // Stay on the leader's trail when catching up or walking a tight bend.
+    const target = lag > 58 ? breadcrumb : formation(p, breadcrumb, a, blocks, field.tactic);
     const separation = distance(a, preceding);
     preceding = a;
-    const step = Math.min(1, Math.min(240 * TICK_DT * (wet(field,a)?PROVISIONAL.hazardSlow:1), Math.max(0, separation - 30)) / (distance(a, target) || 1));
+    const pace = 240 * TICK_DT * (wet(field,a)?PROVISIONAL.hazardSlow:1);
+    const hold = lag > 58 ? 18 : 30;
+    const step = Math.min(1, Math.min(pace, Math.max(0, separation - hold)) / (distance(a, target) || 1));
     const x=a.x, y=a.y;
-    move(a, (target.x - a.x) * step, (target.y - a.y) * step, blocks);
+    if (!clearLine(a, target, blocks) || !walkableSpot(a, blocks)) {
+      const terrain = createTerrain(blocks);
+      terrain.pursue(a, target, 240 * (wet(field,a)?PROVISIONAL.hazardSlow:1));
+    } else {
+      move(a, (target.x - a.x) * step, (target.y - a.y) * step, blocks);
+    }
+    recoverCompanion(a, crumbs, p, blocks);
     const stride=Math.hypot(a.x-x,a.y-y);
     if(stride>.01){a.facingX=(a.x-x)/stride;a.facingY=(a.y-y)/stride;}
   }
@@ -163,7 +175,33 @@ function travel(field, input, blocks) {
     const carrier = party.find(a => a.id === rescue.carriedBy);
     if (carrier) rescue = {...rescue, x: carrier.x - carrier.facingX * 18, y: carrier.y - carrier.facingY * 18};
   }
-  return {...field, party, trail: trail.slice(0, 32), rescue, hazardSlow: slow};
+  return {...field, party, trail: crumbs, rescue, hazardSlow: slow};
+}
+
+function recoverCompanion(actor, trail, leader, blocks) {
+  if (walkableSpot(actor, blocks) && distance(actor, leader) < 120) return;
+  let nearest = 0, best = Infinity;
+  for (let i = 0; i < trail.length; i++) {
+    const d = distance(actor, trail[i]);
+    if (d < best) { best = d; nearest = i; }
+  }
+  const goal = best > 10 ? trail[nearest] : (trail[Math.max(0, nearest - 1)] || leader);
+  if (!goal) return;
+  const terrain = createTerrain(blocks);
+  if (!terrain.pursue(actor, goal, 240)) {
+    const d = distance(actor, goal) || 1;
+    const step = Math.min(240 * TICK_DT, d);
+    move(actor, (goal.x - actor.x) / d * step, (goal.y - actor.y) / d * step, blocks);
+  }
+  if (walkableSpot(actor, blocks)) return;
+  for (let r = 4; r <= 36; r += 4) {
+    for (let i = 0; i < 12; i++) {
+      const spot = {x: actor.x + Math.cos(i * Math.PI / 6) * r, y: actor.y + Math.sin(i * Math.PI / 6) * r};
+      if (!walkableSpot(spot, blocks)) continue;
+      actor.x = spot.x; actor.y = spot.y;
+      return;
+    }
+  }
 }
 
 // Test the visible body too. A glancing swipe can clip an edge, but a

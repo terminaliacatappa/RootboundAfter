@@ -86,9 +86,16 @@ export function chart(c,s,p) {
   c.fillStyle='#1b332c';c.fillRect(X(p.x)-2,Y(p.y)-2,4,4);
 }
 
+const occupied = (p, blocks) => blocks.some(([x, y, w, h]) => Math.abs(x - p.x) < w + 9 && Math.abs(y - p.y) < h + 7);
+
 // Keep the trail breadcrumb when the offset would cut across a wall.
 export function formation(p,target,actor,blocks,preset) {
   const side = preset==='defensive'?13:preset==='aggressive'?30:21;
   const goal = {x:target.x-p.facingY*side,y:target.y+p.facingX*side};
+  if (occupied(goal, blocks)) return target;
   return clearLine(actor,goal,blocks)&&clearLine(target,goal,blocks) ? goal : target;
+}
+
+export function walkableSpot(p, blocks) {
+  return !occupied(p, blocks);
 }
