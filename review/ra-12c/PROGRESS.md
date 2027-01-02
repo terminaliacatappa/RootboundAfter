@@ -8,12 +8,14 @@ Playable page: `/review/ra-12b/?seed=ra-08&slot=qa`
 
 - Baseline play and repair: companion catch-up, trail identity, fork landmarks, fewer signs, canopy visibility.
 - Streaming: canvas pool, deterministic tile redraw, measured cold start and throttle.
-- Tests: 761 → 769. Browser paths at 375×667, 390×844, 430×932, reduced motion, 4× throttle.
-- Clips and stills recorded.
+- Spillway cache walked in Chromium with visible controls: claim, backtrack to Trailhead, revisit crate/fights/cache, reload, no duplicate rewards.
+- Trail canopy: rain-tree crowns and shrubs kept off hall and road mouths so the dirt stays readable.
+- Tests: 761 → 770. Browser paths at 375×667, 390×844, 430×932, reduced motion, 4× throttle.
+- Stills at 375×667 and 390×844, plus idle-to-run, fork return, combat hit vs miss, and cache + backtrack clips.
 
 ## In progress
 
-- Push `grok/ra-12c` and hand off to Codex.
+- None. Ready for Codex review and owner playtest.
 
 ## Next
 

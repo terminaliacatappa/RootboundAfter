@@ -314,28 +314,44 @@ export function paintLandscape(layout) {
       if (!blocked[v*W+u] || onPath(layout, u, v) || inRoom(layout, u, v, 8) || inHall(layout, u, v, 6) || inRoad(layout, u, v, 4)) continue;
       const nearCourt = inRoom(layout, u, v, 70) || inHall(layout, u, v, 40) || inRoad(layout, u, v, 36);
       const k = r(nearCourt ? 5 : 9);
-      if (k < 3) fern(u, v, 12 + r(9));
-      if (k === 3) put(pick(shrubs), u, v, 50);
-      if (k === 4 && nearCourt && !inRoom(layout, u, v - 75, 20)) put(trees[5], u, v, 118);
+      if (k < 3 && !inHall(layout, u, v, 38) && !inRoad(layout, u, v, 26) && !onPath(layout, u, v - 10)) fern(u, v, 12 + r(9));
+      if (k === 3 && !inHall(layout, u, v, 42) && !inRoad(layout, u, v, 22)) put(pick(shrubs), u, v, 50);
+      if (k === 4 && nearCourt && !inRoom(layout, u, v - 75, 20) && !inHall(layout, u, v - 40, 56) && !inHall(layout, u, v, 118) && !inRoad(layout, u, v, 28))
+        put(trees[5], u, v, 118);
     }
   }
   for (let y = 350; y < H; y += 87) {
     for (let x = 25; x < W; x += 85) {
       const u = x + r(40), v = y + r(27);
-      if (u >= W || v >= H || onPath(layout, u, v) || inRoom(layout, u, v, 110) || inHall(layout, u, v, 118)) continue;
+      if (u >= W || v >= H || onPath(layout, u, v) || inRoom(layout, u, v, 110) || inHall(layout, u, v, 190) || inRoad(layout, u, v, 48)) continue;
       let covers = false;
-      for (let dy = 12; dy <= 190 && !covers; dy += 18) {
-        if (onPath(layout, u, v - dy) || inRoom(layout, u, v - dy, -8) || inHall(layout, u, v - dy, 16)) covers = true;
+      for (let dy = 8; dy <= 236 && !covers; dy += 14) {
+        for (const dx of [-168, -140, -112, -84, -56, -28, 0, 28, 56, 84, 112, 140, 168]) {
+          if (onPath(layout, u + dx, v - dy) || inRoom(layout, u + dx, v - dy, -8) || inHall(layout, u + dx, v - dy, 48) || inRoad(layout, u + dx, v - dy, 22))
+            covers = true;
+        }
       }
       if (covers) continue;
       shadow(u, v, 45); put(trees[r(3)], u, v, 190);
     }
   }
   for (const room of layout.rooms) {
-    const x = room.x + (room.id === 'secret' ? -room.w / 2 - 70 : room.w / 2 + 78);
     const y = room.bottom + 36;
-    if (x < 50 || x > W - 50 || onPath(layout, x, y)) continue;
-    shadow(x, y, 40); put(almond, x, y, 231);
+    const sides = room.id === 'secret' ? [-1, 1] : [1, -1];
+    for (const side of sides) {
+      const x = room.x + side * (room.w / 2 + 78);
+      if (x < 50 || x > W - 50 || onPath(layout, x, y) || inHall(layout, x, y, 24) || inRoad(layout, x, y, 18)) continue;
+      let covers = false;
+      for (let dy = 0; dy <= 230 && !covers; dy += 16) {
+        for (let dx = -152; dx <= 152 && !covers; dx += 24) {
+          if (inHall(layout, x + dx, y - dy, 16) || inRoad(layout, x + dx, y - dy, 12) || onApproach(layout, x + dx, y - dy))
+            covers = true;
+        }
+      }
+      if (covers) continue;
+      shadow(x, y, 40); put(almond, x, y, 231);
+      break;
+    }
   }
 
   function concrete(x, y, w, h) {
