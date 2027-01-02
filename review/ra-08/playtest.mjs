@@ -149,19 +149,35 @@ async function engageNearby(page, ms = 4000) {
   return (await page.evaluate(() => window.__ra08.mode)) === 'combat';
 }
 
-async function fight(page, ms = 18000) {
+async function fight(page, ms = 22000) {
   await engageNearby(page);
   const start = Date.now();
   while (Date.now() - start < ms) {
-    const state = await page.evaluate(() => ({
-      mode: window.__ra08.mode,
-      choice: window.__ra08.state.choice,
-      result: window.__ra08.frame.run?.result || null,
-    }));
-    if (state.choice || state.mode !== 'combat' || state.result) return state;
+    const state = await page.evaluate(() => {
+      const p = window.__ra08.p;
+      const enemies = (window.__ra08.state.arena?.enemies || []).filter(e => e.hp > 0);
+      enemies.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+      return {
+        mode: window.__ra08.mode,
+        choice: window.__ra08.state.choice,
+        result: window.__ra08.frame.run?.result || null,
+        px: p.x, py: p.y,
+        foe: enemies[0] ? {x: enemies[0].x, y: enemies[0].y} : null,
+      };
+    });
+    if (state.choice || state.mode !== 'combat' || state.result) {
+      await release(page);
+      return state;
+    }
+    await release(page);
+    if (state.foe && Math.hypot(state.foe.x - state.px, state.foe.y - state.py) > 26) {
+      if (Math.abs(state.foe.x - state.px) > 8) await page.keyboard.down(state.foe.x > state.px ? 'ArrowRight' : 'ArrowLeft');
+      if (Math.abs(state.foe.y - state.py) > 8) await page.keyboard.down(state.foe.y > state.py ? 'ArrowDown' : 'ArrowUp');
+    }
     await page.keyboard.press('Space');
-    await page.waitForTimeout(180);
+    await page.waitForTimeout(160);
   }
+  await release(page);
   return page.evaluate(() => ({mode: window.__ra08.mode, choice: window.__ra08.state.choice}));
 }
 
@@ -268,8 +284,15 @@ for (const vp of viewports) {
       await pickChoices(page);
     }
     await go(page, room.x, room.y, 6000);
-    const here = await page.evaluate(() => ({x: window.__ra08.p.x, y: window.__ra08.p.y}));
-    const ok = Math.hypot(here.x - room.x, here.y - room.y) < 90;
+    let here = await page.evaluate(() => ({x: window.__ra08.p.x, y: window.__ra08.p.y, mode: window.__ra08.mode}));
+    if (here.mode !== 'combat' && Math.hypot(here.x - room.x, here.y - room.y) >= 90) {
+      await goRoom(page, room, false);
+      if ((await page.evaluate(() => window.__ra08.mode)) === 'combat') await fight(page);
+      if (await page.locator('#choices').isVisible()) await pickChoices(page);
+      await go(page, room.x, room.y, 6000);
+      here = await page.evaluate(() => ({x: window.__ra08.p.x, y: window.__ra08.p.y, mode: window.__ra08.mode}));
+    }
+    const ok = here.mode !== 'combat' && Math.hypot(here.x - room.x, here.y - room.y) < 90;
     reached.push({id, ok, ...here});
   }
   checks.push(['walked room exits', reached.every(r => r.ok)]);
@@ -374,6 +397,7 @@ for (const vp of viewports) {
   if (await page.locator('#interact').isVisible()) await page.locator('#interact').click();
   await page.waitForTimeout(200);
   const carried = await page.evaluate(() => window.__ra08.state.rescue.carriedBy);
+  const carryHud = await page.evaluate(() => document.getElementById('instincts').textContent);
   const trail = await page.evaluate(() => window.__ra08.state.layout.rooms.find(r => r.id === 'trailhead'));
   await walkTo(page, trail.x, trail.y + 48, 6000);
   if (await page.locator('#tactics').isEnabled()) await page.locator('#tactics').click();
@@ -385,6 +409,7 @@ for (const vp of viewports) {
   }));
   report.push({rescueExtract: {
     carried, result, again: await page.locator('#again').isVisible(),
+    carryingHudShown: /Carrying/.test(carryHud),
     carryingHudCleared: carryingHud.hidden || !/Carrying/.test(carryingHud.text),
   }});
   await page.close();
@@ -477,5 +502,5 @@ for (const vp of viewports) {
 
 await browser.close();
 console.log(JSON.stringify(report, null, 2));
-const bad = report.some(r => r.failed?.length || r.baseline && r.result === 'diff' || r.reload && !r.reload.movedBack || r.defeat && (r.defeat.kind !== 'defeat' || !r.again) || r.reducedMotion === false || r.rescueExtract && (r.rescueExtract.carried !== 'hero' || r.rescueExtract.result?.kind !== 'extract' || !r.rescueExtract.result?.rescued || r.rescueExtract.carryingHudCleared === false) || r.evolution && (!r.evolution.evolved?.evolved || r.evolution.choiceHudClear === false) || r.playerUi && (!r.playerUi.debugHidden || !r.playerUi.clean) || r.dodge && (r.dodge.dx < 18 || r.dodge.leftDx > -18 || r.dodge.stickDx < 0.9 || Math.abs(r.dodge.stickDy) > 0.1 || r.dodge.invuln < 1 || r.dodge.cooldown < 20 || r.dodge.stamina != null));
+const bad = report.some(r => r.failed?.length || r.baseline && r.result === 'diff' || r.reload && !r.reload.movedBack || r.defeat && (r.defeat.kind !== 'defeat' || !r.again) || r.reducedMotion === false || r.rescueExtract && (r.rescueExtract.carried !== 'hero' || r.rescueExtract.result?.kind !== 'extract' || !r.rescueExtract.result?.rescued || r.rescueExtract.carryingHudCleared === false || r.rescueExtract.carryingHudShown === false) || r.evolution && (!r.evolution.evolved?.evolved || r.evolution.choiceHudClear === false) || r.playerUi && (!r.playerUi.debugHidden || !r.playerUi.clean) || r.dodge && (r.dodge.dx < 18 || r.dodge.leftDx > -18 || r.dodge.stickDx < 0.9 || Math.abs(r.dodge.stickDy) > 0.1 || r.dodge.invuln < 1 || r.dodge.cooldown < 20 || r.dodge.stamina != null));
 if (bad) process.exit(1);

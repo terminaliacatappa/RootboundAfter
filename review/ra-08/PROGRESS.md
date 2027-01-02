@@ -8,21 +8,20 @@ Playable page: `/review/ra-08/?seed=ra-08`
 - Rooms use irregular clearings, a curved road and bent trails, with Old Footpath foliage, ruins, landmarks and trail signs.
 - Encounter plants stand clear of breakables and warn through body pose.
 - Instinct choices use functional names, ranks and numerical effects.
-- The injured cat is drawn lying at the trailhead, and rides on the carrier after Carry.
-- Carrying slows the carrier and shortens reach. The carrying line clears after extraction.
+- The injured cat is drawn lying at the trailhead, and rides on the carrier after Carry, including in combat.
+- Carrying slows the carrier and shortens reach. The carrying line shows during the carry and clears after extraction.
 - Directional dodge keeps i-frames, cooldown and no stamina. Dodge and Flurry use distinct body poses.
 - Player view hides the debug stat line. Instinct ids stay in provisional config only.
 - Instinct status and banners stay off the choice buttons.
 - Browser paths cover every room, reload, defeat, rescue extraction, Instinct upgrade and evolution.
-- Unit tests: 21 passed. Playtest and visual verify passed on this checkpoint.
+- The room walker closes distance during fights and retries a missed room.
+- Unit tests: 21 passed. Playtest and visual verify passed.
 
 ## In progress
 
-- Player-tester pass: keep the injured cat readable on the ground and while carried, keep the player UI free of debug text, and keep every room path reliable.
+- Final handoff package: clips, stills, test totals and remaining issues.
 
 ## Next
 
-- Recheck carrying in combat and on the return walk.
-- Harden the room walker if a path check flakes.
-- Push the next checkpoint, then finish the handoff with refreshed clips and stills.
+- Refresh the handoff clips if the current set still matches the playable page.
 - Physical phone checks remain outstanding.
