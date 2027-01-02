@@ -28,21 +28,21 @@ svg{width:26px;display:block;margin:auto}
  --minor:clamp(64px,17vw,76px);
 }
 #combat{pointer-events:none}
-#inspect,#guard,#skill{
+#attack,#interact,#guard,#skill{
  position:fixed;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;
  touch-action:none;-webkit-touch-callout:none;user-select:none;pointer-events:auto;
  border-radius:50%;width:var(--minor);height:var(--minor);padding:0;
  box-shadow:0 0 0 3px #0e231e,inset 0 3px #ffffff30,inset 0 -5px #0003,0 6px 0 #071b18ac;
  font-size:13px;
 }
-#inspect{right:var(--edge);bottom:var(--base);width:var(--main);height:var(--main);background:#ffd280;color:#39271b;border:3px solid #fff0b9;font-size:16px}
-#inspect svg,#guard svg,#skill svg{margin:0}
-#inspect svg{width:32px}
-#inspect:not([data-interact]) .interact,#inspect[data-interact] svg:first-child{display:none}
-#inspect[data-interact]{font-size:14px}
-#combat button:disabled,#inspect:disabled{opacity:.38;cursor:default;transform:none}
+#attack{right:var(--edge);bottom:var(--base);width:var(--main);height:var(--main);background:#ffd280;color:#39271b;border:3px solid #fff0b9;font-size:16px}
+#attack svg,#guard svg,#skill svg{margin:0}
+#attack svg{width:32px}
+#interact{right:calc(var(--edge) + var(--main) + 12px);bottom:calc(var(--base) + var(--main) + 4px);font-size:12px;background:#fff1ba;color:#35291d;border-color:#fff9d8}
+#interact svg{width:22px;margin:0}
+#combat button:disabled,#attack:disabled{opacity:.38;cursor:default;transform:none}
 @media(prefers-reduced-motion:no-preference){
- #combat button,#inspect{transition:opacity 130ms ease-out}
+ #combat button,#attack{transition:opacity 130ms ease-out}
 }
 #guard,#skill{border-width:2px}
 #guard svg,#skill svg{width:22px}
@@ -63,7 +63,7 @@ p{margin-bottom:2px;font-size:16px;line-height:1.5}
 #roles label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}
 #roles select{min-height:44px;background:#20493e;color:#fff1c8;border:1px solid #deb877;font-size:16px}
 #done{width:100%;margin-top:10px}
-[hidden],#combat[hidden],#banner[hidden],#inspect[hidden],#hint[hidden],#stick[hidden]{display:none!important}
+[hidden],#combat[hidden],#banner[hidden],#interact[hidden],#attack[hidden],#hint[hidden],#stick[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){
  button:active{transform:none}
 }

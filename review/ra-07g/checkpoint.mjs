@@ -46,6 +46,11 @@ function field(f,initial){
       Number.isFinite(a.ultimate)&&a.ultimate>=0);
     if(f.tactics&&Object.hasOwn(f.tactics,a.id))check(TACTIC_IDS.includes(f.tactics[a.id]));
   });
+  if(f.swing!=null){
+    const {age,duration,facingX,facingY}=f.swing;
+    check(f.mode==='explore'&&count(age)&&count(duration)&&age<duration&&duration<=512&&
+      Number.isFinite(facingX)&&Number.isFinite(facingY)&&Math.abs(Math.hypot(facingX,facingY)-1)<.001);
+  }
   inventory(f,initial);
   check(f.groups.length===initial.groups.length);
   f.groups.forEach((g,i)=>{

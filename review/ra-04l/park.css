@@ -9,3 +9,8 @@
 .park-sign span { background:#12302bed; padding:4px 7px;border:1px solid #dac58a;box-shadow:0 2px #0b1a20 }
 #park-stick { position:absolute;pointer-events:none;width:84px;height:84px;border:2px solid #fff1c899;background:#071b2066;border-radius:50%;transform:translate(-50%,-50%) }
 #park-stick i { position:absolute;inset:23px;border-radius:50%;background:#fff1c8bb }
+#hub{--thumb:clamp(84px,23vw,98px);--base:calc(env(safe-area-inset-bottom) + clamp(46px,8dvh,86px));--edge:calc(env(safe-area-inset-right) + clamp(20px,7vw,40px))}
+#hub #park-action,#hub #park-attack{left:auto;transform:none;z-index:3;right:var(--edge);bottom:var(--base);width:var(--thumb);height:var(--thumb);border-radius:50%;touch-action:none;min-width:0;padding:0;background:#ffd280;color:#39271b;border:3px solid #fff0b9;font-size:16px;box-shadow:0 0 0 3px #0e231e,inset 0 3px #ffffff30,inset 0 -5px #0003,0 6px 0 #071b18ac}
+#hub #park-attack svg{display:block;width:32px;margin:0 auto 2px;pointer-events:none}
+#hub #park-action{bottom:calc(var(--base) + var(--thumb) + 12px);font-size:14px;height:52px;background:#fff1ba;border-radius:24px}
+#hub #park-hint{bottom:calc(env(safe-area-inset-bottom) + 6px);font-size:12px;padding:6px}

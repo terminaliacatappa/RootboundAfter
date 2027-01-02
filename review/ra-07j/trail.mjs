@@ -44,7 +44,7 @@ function toast(text,ms=1600){
 }
 function show(map){
  const p=leader(),i=nearby(p);
- if(!ready||panel.open||editor.open||(!map&&(state.mode!=='explore'||i<0||inReach())))return;
+ if(!ready||panel.open||editor.open||(!map&&(state.mode!=='explore'||i<0)))return;
  reset();
  if(!map)visited.add(i);
  $('title').textContent=map?'Mount Serapong':sites[i][2];
@@ -122,7 +122,8 @@ function openTactics(){
  editor.showModal();
 }
 $('map').onclick=()=>show(true);
-const actionButton=$('inspect');
+const actionButton=$('attack');
+$('interact').onclick=()=>show(false);
 let attacking=null;
 // WebKit can treat consecutive releases as zoom, even with touch-action:none.
 // Cancel its synthesized click on the play surface. Attack already runs on
@@ -139,12 +140,12 @@ document.addEventListener('touchend',e=>{
  if(!target||!e.cancelable)return;
  e.preventDefault();
  if(target===true||target.disabled||!target.isConnected)return;
- if(target===actionButton&&!target.hasAttribute('data-interact'))return;
+ if(target===actionButton)return;
  const finger=e.changedTouches[0];
  if(finger&&target.contains(document.elementFromPoint(finger.clientX,finger.clientY)))target.click();
 },{capture:true,passive:false});
 actionButton.onpointerdown=e=>{
- if(e.button!==0||attacking!==null||!(state?.mode==='combat'||inReach()))return;
+ if(e.button!==0||attacking!==null||!ready||state.mode==='defeat')return;
  attacking=e.pointerId;
  actionButton.setPointerCapture(attacking);
  controls.pressAttack();
@@ -156,9 +157,7 @@ actionButton.onpointerup=actionButton.onpointercancel=actionButton.onlostpointer
  controls.releaseAttack();
 };
 actionButton.onclick=e=>{
- if(state.mode==='combat'||inReach()){
-  if(!e.detail){controls.pressAttack();controls.releaseAttack()}
- }else if(actionButton.hasAttribute('data-interact'))show(false);
+ if(!e.detail){controls.pressAttack();controls.releaseAttack()}
 };
 $('close').onclick=()=>panel.close();
 $('guard').onclick=()=>{if(state.mode==='combat')controls.pressGuard()};
@@ -216,7 +215,7 @@ function resolve(a,input){return stepWithSkills(a,input,advanceSkills,terrain)}
 function tick(render){
  const sample=controls.consume();
  const {dx,dy,speed}=readMove(sample);
- const input={moveX:dx,moveY:dy,attackPressed:sample.attackPressed,attackHeld:state.mode==='combat'&&(sample.attackHeld||sample.keys.has('Space')),guardPressed:sample.guardPressed,skillPressed:false};
+ const input={moveX:dx,moveY:dy,attackPressed:sample.attackPressed,attackHeld:(sample.attackHeld||sample.keys.has('Space')),guardPressed:sample.guardPressed,skillPressed:false};
  if(sample.switchToId)input.switchToId=sample.switchToId;
  if(sample.skillPressed&&state.mode==='combat'){
   const actor=leader();
@@ -225,15 +224,13 @@ function tick(render){
  const prevMode=state.mode,prevPlayer=state.playerId;
  const result=stepScout(state,input,blocks,resolve);
  state=result.state;
- if(state.playerId!==prevPlayer||state.mode!==prevMode)reset();
- // Arena ticks restart with each encounter. A swing left from the last fight
- // would otherwise keep a negative age and replay as a fresh wind-up.
+ if(state.playerId!==prevPlayer)reset();
+ // Presentation time stays continuous across the exploration/combat boundary.
  if(state.mode!==prevMode){
-  if(state.mode==='combat'){anim.swings.clear();anim.hurts.clear();anim.impacts.length=0}
   anim.plants.clear();anim.guards.clear();
  }
- lastTick=state.arena?.tick??lastTick+1;
- applyEvents(anim,result.events,lastTick);
+ lastTick++;
+ applyEvents(anim,result.events.map(e=>({...e,tick:lastTick})),lastTick);
  for(const e of result.events){
   if(e.type==='engaged')toast(state.opener==='ambush'?'Ambush':'Encounter');
   if(e.type==='alert')toast('The plant has noticed you');
@@ -651,13 +648,8 @@ function paint(){
  }
  const i=nearby(p);
  const ambush=inReach();
- const interact=state.mode==='explore'&&i>=0&&!ambush;
- const label=interact?'Interact':'Attack';
- if($('actionLabel').textContent!==label){
-  $('actionLabel').textContent=label;
-  actionButton.toggleAttribute('data-interact',interact);
- }
- actionButton.disabled=!(combat||ambush||interact);
+ $('interact').hidden=state.mode!=='explore'||i<0;
+ actionButton.disabled=state.mode==='defeat';
  $('guard').disabled=!combat;
  $('tactics').disabled=!combat;
  $('skill').disabled=!combat||!available(state.arena,{...p,attackTicks:0,recoveryTicks:0});

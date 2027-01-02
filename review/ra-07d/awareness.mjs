@@ -1,3 +1,4 @@
+import {freeStrike,WINDUP} from './strike.mjs';
 // Opt-in exploration rules. Distances in trail pixels, timers in 60 Hz ticks.
 import {createTrail,travel,engage,stepTrail} from '../ra-07c/encounters.mjs';
 import {PROVISIONAL_TUNING as tuning} from '../ra-05a/tuning.mjs';
@@ -66,8 +67,16 @@ export function stepScout(s,input={},blocks=[],resolve){
   const next=travel(s,input,blocks);
   next.awareness=sense(s,next,blocks);
   const detected=next.awareness.find(c=>c.alert>=1);
-  const target=detected??(input.attackPressed===true&&next.awareness.find(c=>c.inReach));
-  if(!target)return {state:next,events:[]};
+  const pressed=input.attackPressed===true||input.attackHeld===true;
+  const {swing,events:freeEvents}=freeStrike(s.swing,leader(next),pressed);
+  const opening=swing?.age===0;
+  const carrying=swing&&swing.age>0;
+  const canConnect=opening||(carrying&&swing.age<WINDUP+tuning.attackActiveTicks);
+  const target=detected??(canConnect&&next.awareness.find(c=>c.inReach));
+  if(!target)return {state:{...next,swing},events:freeEvents};
+  // A fresh attack starts in the arena. A swing already in progress enters
+  // with the previous frame's counters and advances exactly once below.
+  next.swing=carrying?s.swing:null;
 
   const group=s.groups.find(g=>g.id===target.group);
   const {state,events}=engage(next,group);
@@ -77,10 +86,10 @@ export function stepScout(s,input={},blocks=[],resolve){
     if(!e.defeated)e.aiTicks=detected?Math.max(1,e.aiTicks-12):e.aiTicks+18;
   }
   events.push({type:state.opener,actorId:target.id,reason:target.reason});
-  if(!detected){
+  if(opening||carrying){
     // Consume the tap once, without moving twice or granting free damage.
     const p=leader(state),e=state.arena.enemies.find(a=>a.id===target.id);
-    const r=stepTrail(state,{attackPressed:true,aimX:e.x-p.x,aimY:e.y-p.y},blocks,resolve);
+    const r=stepTrail(state,opening?{attackPressed:true,aimX:e.x-p.x,aimY:e.y-p.y}:{},blocks,resolve);
     return {state:{...r.state,opener:r.state.mode==='combat'?state.opener:null},events:events.concat(r.events)};
   }
   return {state,events};

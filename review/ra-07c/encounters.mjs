@@ -1,3 +1,4 @@
+import {carryStrike} from '../ra-07d/strike.mjs';
 // Encounter simulation only. The caller supplies the landscape's collision list.
 import {W,H,move,spawn} from '../ra-07a/world.mjs';
 import {locomotionSpeed} from '../ra-05a/tuning.mjs';
@@ -78,7 +79,8 @@ export function engage(s,group){
   const arena=createArena({party:s.party,playerId:s.playerId,tactics:s.tactics,
     startingFocus:s.party.map(a=>a.focus),seed:s.seed+'/'+group.id,
     enemies:group.enemies,tuning});
-  return {state:{...s,mode:'combat',active:group.id,party:arena.party,arena},
+  if(s.swing)carryStrike(leader(arena),s.swing);
+  return {state:{...s,swing:null,mode:'combat',active:group.id,party:arena.party,arena},
     events:[{type:'engaged',group:group.id}]};
 }
 

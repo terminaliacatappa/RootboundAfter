@@ -1,3 +1,5 @@
+import {freeStrike} from '../ra-07d/strike.mjs';
+import {swingPose} from '../ra-07j/anim.mjs';
 import {closest,smallTalk} from '../ra-06c/dialogue.mjs';
 import {makeTalk} from '../ra-06c/talk.mjs';
 import {settlementDetails} from '../ra-06b/settlement.mjs';
@@ -101,6 +103,23 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
     if(a)speak(a);else visit();
   }
   action.onclick=interact;
+  const attack=root.querySelector('#park-attack');
+  let attackPointer=null,pressed=false,swing=null,clock=0;
+  function clearAttack(){attackPointer=null;pressed=false;swing=null;clock=0}
+  attack.onpointerdown=e=>{
+    if(!running||talk.open||e.button!==0||attackPointer!==null)return;
+    attackPointer=e.pointerId;
+    attack.setPointerCapture(e.pointerId);
+    pressed=true;
+    e.preventDefault();
+  };
+  attack.onpointerup=attack.onpointercancel=attack.onlostpointercapture=e=>{
+    if(e.pointerId===attackPointer)attackPointer=null;
+  };
+  attack.onclick=e=>{if(!e.detail&&running&&!talk.open)pressed=true};
+  attack.addEventListener('touchend',e=>e.preventDefault(),{passive:false});
+  window.addEventListener('blur',clearAttack);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAttack()});
   const signs=Park.stations.map(s=>{
     const sign=document.createElement('button'), label=document.createElement('span');
     label.textContent=s.label;
@@ -150,6 +169,7 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
   window.addEventListener('blur',reset);
   window.addEventListener('keydown',e=>{
     if(!running||talk.open)return;
+    if(e.code==='Space'&&e.target!==action){e.preventDefault();if(!e.repeat)pressed=true;keys.add('Space');return}
     if(e.code.startsWith('Shift'))keys.add(e.code);
     if(e.code==='KeyE' || (e.code==='Enter' && e.target===document.body)){if(!e.repeat)interact();return}
     if(/^(Arrow(Left|Right|Up|Down)|Key[WASD])$/.test(e.code)){
@@ -161,7 +181,7 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
   function frame(now){
     if(!running)return;
     animation=requestAnimationFrame(frame);
-    if(talk.open){last=now;return}
+    if(talk.open){clearAttack();last=now;return}
     if(approach&&Math.hypot(x-approach.x,y-approach.y)<43)return speak(approach);
     if(now-last<32)return;
     const dt=Math.min(.08,(now-last)/1000); last=now;
@@ -198,8 +218,25 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
     camera={left,top};
     chatter(residents,dt);
     village.step(dt,{x,y},Date.now(),approach);
-    cat.draw({...pose,yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:1.34,headLift:16});
+    clock+=dt*60;
+    const radians=yaw*Math.PI/180;
+    while(clock>=1){
+      const step=freeStrike(swing,{id:'hero',x,y,radius:12,speed:14,
+        facingX:-Math.sin(radians),facingY:Math.cos(radians)},pressed||attackPointer!==null||keys.has('Space'));
+      swing=step.swing;pressed=false;clock--;
+      for(const event of step.events){
+        if(event.type==='strike-contact')root.dispatchEvent(new CustomEvent('strike-contact',{detail:event}));
+      }
+    }
+    const swat=swing&&swingPose({start:0,miss:swing.age>=10},swing.age,cat.clips.Swat?.dur||.4,
+      matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const strikePose=swat?{clip:'Swat',time:swat.time,fromPose:cat.pose,blend:Math.min(1,.32+swing.age*.17)}:pose;
+    cat.draw({...strikePose,yaw,pitch:31,scale:128,cx:0,cy:.65,headScale:1.34,headLift:16});
     Park.draw(ctx,left,top,w,visible,now/1000,[...residents,{x,y,draw(c,a,b){
+      if(swat){
+        a+=Math.round(swing.facingX*swat.reach);
+        b+=Math.round(swing.facingY*swat.reach);
+      }
       c.drawImage(sprite,a-49,b-61,98,98);
       const turn=-Math.sin(yaw*Math.PI/180);
       wear(c,player.cosmetic,a+6*turn,b-14-4*Math.sin(hop*Math.PI),35,turn<0?-1:1);
@@ -219,12 +256,15 @@ export function createPark(root,camp,buffer,sync,getSave=()=>null) {
     const friend=closest(residents,x,y);
     const prompt=friend?'Talk to '+friend.unit.name:station?.label;
     action.hidden=!prompt||!!path.length;
-    if(prompt&&action.textContent!==prompt)action.textContent=prompt;
+    if(prompt&&action.title!==prompt){
+      action.title=prompt;
+      action.setAttribute('aria-label','Interact · '+prompt);
+    }
     hint.hidden=!!prompt||moving||!!pointer;
   }
   return {show(visible){
     if(running===visible)return;
-    running=visible;reset();cancelAnimationFrame(animation);
+    running=visible;clearAttack();reset();cancelAnimationFrame(animation);
     if(!visible){talk.close();return}
     homes=camp.getHomes();player=camp.getHero();
     cat.update({...catDefault,...player.design});

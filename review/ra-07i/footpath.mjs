@@ -33,10 +33,10 @@ export function present(view){
   const playing=status==='playing'&&!!actor&&!run.result;
   const combat=playing&&state.mode==='combat';
   const exploring=playing&&state.mode==='explore';
-  const attack=combat||(exploring&&state.awareness.some(c=>c.inReach));
+  const attack=combat||exploring;
   const inspect=exploring?nearby(actor):-1;
   return {status,token,state,actor,events,report:run?.result?runReport(run):null,
-    primary:attack?'attack':inspect>=0?'inspect':null,inspect,
+    primary:attack?'attack':null,inspect,
     guard:combat,skill:combat?{name:skillName(actor),cost:COST,enabled:available(state.arena,actor)}:null,
     switches:combat?state.party.filter(a=>a.hp>0&&a.id!==actor.id).map(a=>a.id):[],
     exitMarkers:exploring?exits:[],items:run?.items??[]};
@@ -55,7 +55,7 @@ export function controlTick(session,frame,input={}){
   const controls={
     moveX:input.moveX,moveY:input.moveY,aimX:input.aimX,aimY:input.aimY,
     run:input.run,attackPressed:frame.primary==='attack'&&input.attackPressed===true,
-    attackHeld:combat&&!!continuing&&input.attackHeld===true,
+    attackHeld:!!continuing&&input.attackHeld===true,
     guardPressed:frame.guard&&input.guardPressed===true,
     skillPressed:frame.skill?.enabled===true&&input.skillPressed===true,
     switchToId:frame.switches.includes(input.switchToId)?input.switchToId:null,
@@ -64,7 +64,7 @@ export function controlTick(session,frame,input={}){
   const response=session.tick(frame.token,controls);
   if(response.reason)return response;
   const after=response.run?.field;
-  if(response.status==='playing'&&combat&&after.mode==='combat'&&
+  if(response.status==='playing'&&after.mode===frame.state.mode&&
      frame.actor.id===after.playerId&&(controls.attackPressed||controls.attackHeld)){
     held.set(session,{...response.token,id:frame.actor.id});
   }else held.delete(session);
