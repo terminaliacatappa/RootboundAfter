@@ -26,7 +26,7 @@ export function drawSlash(g,s,p,swing,tick,x,y,reduced,skill=false){
   const walls=s.layout.blocks.filter(([bx,by,w,h]) =>
     Math.abs(bx-p.x)<w+reach && Math.abs(by-p.y)<h+reach);
   // Project the swipe at paw height, keeping the collision test on the floor.
-  const cx=Math.round(p.x)-x, cy=Math.round(p.y)-y-14;
+  const cx=Math.round(p.x)-x, cy=Math.round(p.y)-y-11;
   const size=2, extent=Math.ceil(reach/size)*size;
   const flip=fx<-.01?-1:1;
   const arc=skill?2*Math.acos(.42):SWIPE_ARC;
@@ -35,7 +35,7 @@ export function drawSlash(g,s,p,swing,tick,x,y,reduced,skill=false){
     const along=i*fx+j*fy;
     if(along<=0)continue;
     const d=Math.sqrt(i*i+j*j);
-    if(d>reach || d<reach-20)continue;
+    if(d>reach || d<Math.max(10, reach-26))continue;
     const u=(Math.atan2(flip*(j*fx-i*fy),along)+arc/2)/arc;
     if(u<0 || u>1)continue;
     const t=(u-tail)/(tip-tail);

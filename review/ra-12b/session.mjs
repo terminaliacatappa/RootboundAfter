@@ -8,7 +8,7 @@ import {
 import {routeVersion} from './route.mjs';
 import {generateLayout} from './bounds.mjs';
 
-export const FIELD_PREFIX = 'rootboundAfter.playtest.ra12b.v1.';
+export const FIELD_PREFIX = 'rootboundAfter.playtest.ra12c.v1.';
 export const CHECKPOINT_TICKS = 30;
 
 function freeze(value) {

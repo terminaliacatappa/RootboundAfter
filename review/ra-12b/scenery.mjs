@@ -1,13 +1,14 @@
 import {W,H} from './world.mjs';
 
 // Retain the seeded paint instructions, not a world-sized backing canvas.
-// A one-tile apron loads progressively while the visible tiles stay pinned.
+// Visible tiles stay pinned. A two-tile apron preloads, then distant canvases
+// return to a small pool so revisits do not allocate a fresh backing store.
 const SIDE=192;
 const tile=v=>Math.floor(v/SIDE);
 const key=(x,y)=>y*100+x;
 export function createScenery(){
-  const commands=new Map(), cache=new Map();
-  let loaded=0,evicted=0;
+  const commands=new Map(), cache=new Map(), pool=[];
+  let loaded=0,evicted=0,redraws=0,lastLoadMs=0;
   const painter={
     fillStyle:'',
     fillRect(x,y,w,h){
@@ -18,10 +19,15 @@ export function createScenery(){
       }
     }
   };
+  function take(w,h){
+    const canvas=pool.pop()||document.createElement('canvas');
+    canvas.width=w;canvas.height=h;
+    return canvas;
+  }
   function load(i,j,render){
+    const t0=typeof performance!=='undefined'?performance.now():0;
     const k=key(i,j);
-    const canvas=document.createElement('canvas');
-    canvas.width=Math.min(SIDE,W-i*SIDE);canvas.height=Math.min(SIDE,H-j*SIDE);
+    const canvas=take(Math.min(SIDE,W-i*SIDE),Math.min(SIDE,H-j*SIDE));
     const ctx=canvas.getContext('2d',{alpha:false});
     render(ctx,i*SIDE,j*SIDE,canvas.width,canvas.height);
     const list=commands.get(k)||[];
@@ -30,6 +36,8 @@ export function createScenery(){
     }
     cache.set(k,canvas);
     loaded++;
+    if(loaded>1)redraws++;
+    lastLoadMs=(typeof performance!=='undefined'?performance.now():0)-t0;
     return canvas;
   }
   function finish(render,items){
@@ -44,7 +52,7 @@ export function createScenery(){
         }
     }
     return {
-      stats:()=>({loaded,evicted,resident:cache.size,total:Math.ceil(W/SIDE)*Math.ceil(H/SIDE)}),
+      stats:()=>({loaded,evicted,resident:cache.size,pooled:pool.length,redraws,lastLoadMs,total:Math.ceil(W/SIDE)*Math.ceil(H/SIDE)}),
       draw(g,x,y,w,h){
         const a=tile(x),b=tile(y),c=tile(x+w-1),d=tile(y+h-1);
         const visible=new Set();
@@ -57,18 +65,21 @@ export function createScenery(){
         for(const [k,canvas] of cache){
           const i=k%100,j=Math.floor(k/100);
           if(i<a-1||i>c+1||j<b-1||j>d+1){
-            canvas.width=canvas.height=0;cache.delete(k);evicted++;
+            canvas.width=canvas.height=0;
+            if(pool.length<12)pool.push(canvas);
+            cache.delete(k);evicted++;
           }
         }
-        // Closest edge first. Newly exposed terrain has a full tile of lead time.
-        let next,dist=Infinity;
+        const missing=[];
         for(let j=Math.max(0,b-1);j<=d+1&&j*SIDE<H;j++)
           for(let i=Math.max(0,a-1);i<=c+1&&i*SIDE<W;i++){
             if(cache.has(key(i,j)))continue;
             const gap=Math.max(0,x-(i+1)*SIDE,i*SIDE-x-w,y-(j+1)*SIDE,j*SIDE-y-h);
-            if(gap<dist){next=[i,j];dist=gap;}
+            missing.push({i,j,gap});
           }
-        if(next)load(...next,render);
+        missing.sort((p,q)=>p.gap-q.gap);
+        const budget=lastLoadMs>6?1:2;
+        for(const next of missing.slice(0,budget))load(next.i,next.j,render);
         return [...visible].sort((a,b)=>a.y-b.y);
       }
     };

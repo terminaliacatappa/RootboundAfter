@@ -433,7 +433,7 @@ function makeActors(buffer) {
         const face = swing ? (anim.swings.get(a.id).facingX ?? a.facingX) : (r.heading?.x ?? a.facingX);
         const fy = swing ? (anim.swings.get(a.id).facingY ?? a.facingY) : (r.heading?.y ?? a.facingY);
         const target = swing ? strikeYaw(face, fy, r.yaw) : Math.hypot(face, fy) > .001 ? -Math.atan2(face, fy) * 180 / Math.PI : r.yaw;
-        r.yaw = (r.yaw + clamp(((target - r.yaw) % 360 + 540) % 360 - 180, -16, 16)) % 360;
+        r.yaw = (r.yaw + clamp(((target - r.yaw) % 360 + 540) % 360 - 180, -11, 11)) % 360;
         if (window.__ra08) (window.__ra08.poses ??= {})[a.id] = {clip:r.pose.clip, time:r.pose.time, run:r.pose.runWeight, hop:r.pose.hopWeight, yaw:r.yaw};
         r.cat.draw({...r.pose, yaw: r.yaw + (swing?.twist || 0), pitch: 31, scale: 128, cx: 0, cy: 0.65, headScale: 1.34, headLift: 16});
         r.swing = swing; r.lift = swing ? 0 : r.pose.lift || 0;
@@ -572,9 +572,9 @@ function paint() {
     }
     const item = row.item;
     const left = item.x - x - item.tile.width / 2, top = item.y - y - item.foot;
-    const cover = s.party.some(a => a.hp && a.y < item.y && a.y > item.y - item.foot - 10
-      && Math.abs(a.x - item.x) < item.tile.width * 0.42);
-    if (cover) g.globalAlpha = 0.28;
+    const cover = s.party.some(a => a.hp && a.y < item.y + 8 && a.y > item.y - item.foot - 18
+      && Math.abs(a.x - item.x) < item.tile.width * 0.5);
+    if (cover) g.globalAlpha = 0.16;
     g.drawImage(item.tile, left, top);
     g.globalAlpha = 1;
   }

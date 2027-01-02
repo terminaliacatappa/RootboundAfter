@@ -1,17 +1,11 @@
-# RA-12B · Serapong path streaming
+# RA-12C · Serapong trails, catch-up and streaming
 
-Use /review/ra-12b/?seed=ra-08 on the bundled preview. RA-12 remains separate.
-The graph in route.mjs places eight existing room modules in four depth bands,
-anchors content to local offsets, and rebuilds the links before collision generation.
-Upper and lower branches gain pickups. Two paths have extra crates.
-The central road remains open. No new enemies, encounter odds or campaign rewards.
+Play `/review/ra-12b/?seed=ra-08&slot=qa`. This is the living RA-12B page, continued on `grok/ra-12c`.
 
-scenery.mjs retains procedural paint instructions, a collision mask and shared
-sprite assets. Only the local ground tiles have resident backing canvases.
-Visible tiles load synchronously, one nearby tile preloads per frame, and
-distant tiles are discarded. Room simulation records stay in memory. In debug
-mode window.__ra08.scenery() exposes counts. Test fast reversals on device.
+The first fork now reads as two dirt mouths off the paved trailhead. Van trail is warmer earth with crate flecks. Canopy walk is greener. Ridge, drainage, harbour, vine, crossing and spillway trails keep their own existing pixel motifs. Forks use one sign and a small stone landmark. Quiet stretches stay sparse.
 
-The isolated ra12b key stores mutable run data. Restore reconstructs layout
-by seed and routeVersion. Bump the version before changing generator geometry
-or identifiers. Keep old layouts available before any campaign integration.
+Companion follow keeps a longer breadcrumb trail, paths around blocked bends, and recovers if a cat falls into a pocket. Saves use `rootboundAfter.playtest.ra12c.v1.`. Route version stays `serapong-12b.1` because hall geometry did not change.
+
+Ground tiles still stream. Visible tiles stay pinned, one-tile apron preloads, and evicted canvases return to a small pool. Tile grain stays local so a revisit redraws the same pixels.
+
+Attack, dodge, Focus, Instincts, cache and extraction rules are unchanged. Provisional RA-08 values remain provisional.

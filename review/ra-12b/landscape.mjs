@@ -29,6 +29,67 @@ function onApproach(layout, x, y) {
   if (look && Math.abs(x - look.x) < 52 && y < look.top + 10 && y > 250) return true;
   return false;
 }
+
+function hallLookOf(hall) {
+  const id = hall.id || '';
+  if (id.includes('shelter') && id.includes('trailhead')) return {palette:'earth', bias:1.2, fleck:0x5a8e3c, fleckAt:0.84};
+  if (id.includes('yard') && id.includes('trailhead')) return {palette:'earth', bias:-0.4, fleck:0xc46a2a, fleckAt:0.86};
+  if (id.includes('bunker') && id.includes('yard')) return {palette:'stone', bias:-0.8, fleck:0xc9b991, fleckAt:0.85};
+  if (id.includes('pump') && id.includes('shelter')) return {palette:'earth', bias:-1.1, fleck:0x3e6a62, fleckAt:0.83};
+  if (id.includes('lookout')) return {palette:'earth', bias:1.4, fleck:0xd4b56e, fleckAt:0.88};
+  if (id.includes('secret')) return {palette:'earth', bias:0.2, fleck:0x4c8339, fleckAt:0.8};
+  if (id.includes('basin')) return {palette:'stone', bias:-0.5, fleck:0x68c8b7, fleckAt:0.86};
+  if (id.includes('yard') && id.includes('shelter')) return {palette:'stone', bias:0.1, fleck:0xb0a684, fleckAt:0.87};
+  return {palette:'earth', bias:0, fleck:0, fleckAt:2};
+}
+
+function buildSurface(layout) {
+  const surface = new Uint8Array(W * H);
+  const hallAt = (x, y) => {
+    let best = -1, bestD = 1e9;
+    for (let i = 0; i < layout.halls.length; i++) {
+      const hall = layout.halls[i];
+      const radius = (hall.width || 50) / 2 + 8;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const [px, py] of hall.points) {
+        if (px < minX) minX = px; if (py < minY) minY = py;
+        if (px > maxX) maxX = px; if (py > maxY) maxY = py;
+      }
+      if (x < minX - radius || x > maxX + radius || y < minY - radius || y > maxY + radius) continue;
+      for (let s = 1; s < hall.points.length; s++) {
+        const a = hall.points[s - 1], b = hall.points[s];
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len));
+        const d = Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t));
+        if (d < bestD) { bestD = d; best = i; }
+      }
+    }
+    return {best, bestD};
+  };
+  const courtAt = (x, y) => layout.rooms.some(room => {
+    if (x < room.left - 16 || x > room.right + 16 || y < room.top - 16 || y > room.bottom + 16) return false;
+    return (room.lobes || []).some(lobe => {
+      const nx = (x - lobe.x) / Math.max(8, lobe.rx - 4);
+      const ny = (y - lobe.y) / Math.max(8, lobe.ry - 4);
+      return nx * nx + ny * ny <= 1.12;
+    });
+  });
+  for (let y = 250; y < H - 36; y += 4) {
+    for (let x = 36; x < W - 36; x += 4) {
+      let v = 0;
+      if (courtAt(x, y)) v = 2;
+      else {
+        const hall = hallAt(x, y);
+        if (hall.best >= 0 && hall.bestD < (layout.halls[hall.best].width || 50) / 2 + 2) v = 10 + hall.best;
+      }
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+        const yy = y + j, xx = x + i;
+        if (yy < H && xx < W) surface[yy * W + xx] = v;
+      }
+    }
+  }
+  return surface;
+}
 export function paintLandscape(layout) {
   let seed = 7207;
   const rand = () => ((seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296);
@@ -71,6 +132,8 @@ export function paintLandscape(layout) {
   const asphalt = hex('2a3330 343c38 3e4742 4a5248 585e50 676c58 787866 8a8770 9c9578 b0a684');
   const earth = hex('4a4330 5c5234 6e5e38 7d6840 8d7546 a1844e b49458 c4a462 d4b56e e4c67c');
   const blocked = floorMask(layout);
+  const ground = buildSurface(layout);
+  const hallLook = layout.halls.map(hallLookOf);
   // Sample the road centreline once per eight pixels. Pixel grain is local
   // to the tile so a return trip does not depend on traversal order.
   function renderTile(ctx,left,top,w,h){
@@ -82,13 +145,31 @@ export function paintLandscape(layout) {
       for(let x=left;x<left+w;x++){
         const k=((y-top)*w+x-left)*4;
         if((x-left)%8===0){road0=road1??road0;road1=roadDistance(layout,x+8,y);}
-        const open=x>=40&&x<=W-40&&y>=260&&y<=H-45&&!blocked[y*W+x];
         const small=noise(x/16,y/8),big=noise(x/106,y/63),fine=noise(x/5,y/3);
         const light=big*5+noise(x/43,y/20)*3+small*2+fine+grain()*.7;
         const road=road0+(road1-road0)*((x-left)%8)/8+small*10+fine*6;
-        const paint=open && (Math.abs(road-46)<1.4 || road<1.7 && y%56<18) && grain()>.22;
-        const palette=!open?lawn:paint||road>52?earth:asphalt;
-        const idx=clamp(floor(4.4+light*(open?.7:1)+(paint?3:open?0:-.5)),0,9);
+        const kind=ground[y*W+x]||0;
+        const walk=x>=40&&x<=W-40&&y>=260&&y<=H-45&&!blocked[y*W+x];
+        const onRoad=road<52 && y>268;
+        const court=kind===2;
+        const hall=kind>=10?hallLook[kind-10]:null;
+        const path=walk || court || hall || onRoad;
+        const paint=path && onRoad && !court && !hall && (Math.abs(road-46)<1.4 || road<1.7 && y%56<18) && grain()>.22;
+        let palette=lawn, idxBias=0, open=path;
+        if(!path){ palette=lawn; open=false; }
+        else if(paint){ palette=asphalt; idxBias=3; }
+        else if(onRoad && !hall){ palette=asphalt; }
+        else if(court){ palette=asphalt; idxBias=0.4; }
+        else if(hall){
+          palette=hall.palette==='stone'?asphalt:earth;
+          idxBias=hall.bias;
+          if(hall.fleck && grain()>hall.fleckAt){
+            const rgb=hall.fleck;
+            pix.data[k]=rgb>>16;pix.data[k+1]=rgb>>8&255;pix.data[k+2]=rgb&255;pix.data[k+3]=255;
+            continue;
+          }
+        } else palette=earth;
+        const idx=clamp(floor(4.4+light*(open?.7:1)+idxBias+(paint?3:open?0:-.5)),0,9);
         const rgb=palette[idx];
         pix.data[k]=rgb>>16;pix.data[k+1]=rgb>>8&255;pix.data[k+2]=rgb&255;pix.data[k+3]=255;
       }
@@ -241,10 +322,10 @@ export function paintLandscape(layout) {
   for (let y = 350; y < H; y += 87) {
     for (let x = 25; x < W; x += 85) {
       const u = x + r(40), v = y + r(27);
-      if (u >= W || v >= H || onPath(layout, u, v) || inRoom(layout, u, v, 110) || inHall(layout, u, v, 70)) continue;
+      if (u >= W || v >= H || onPath(layout, u, v) || inRoom(layout, u, v, 110) || inHall(layout, u, v, 118)) continue;
       let covers = false;
-      for (let dy = 20; dy <= 170 && !covers; dy += 24) {
-        if (onPath(layout, u, v - dy) || inRoom(layout, u, v - dy, -8) || inHall(layout, u, v - dy, 0)) covers = true;
+      for (let dy = 12; dy <= 190 && !covers; dy += 18) {
+        if (onPath(layout, u, v - dy) || inRoom(layout, u, v - dy, -8) || inHall(layout, u, v - dy, 16)) covers = true;
       }
       if (covers) continue;
       shadow(u, v, 45); put(trees[r(3)], u, v, 190);
@@ -347,32 +428,54 @@ export function paintLandscape(layout) {
   };
   const nearestRoom = (x, y) => layout.rooms.reduce((best, room) =>
     Math.hypot(room.x - x, room.y - y) < Math.hypot(best.x - x, best.y - y) ? room : best);
+  const degree = Object.fromEntries(layout.rooms.map(room => [room.id, 0]));
+  for (const hall of layout.halls) {
+    const from = nearestRoom(hall.points[0][0], hall.points[0][1]);
+    const to = nearestRoom(hall.points.at(-1)[0], hall.points.at(-1)[1]);
+    degree[from.id]++; degree[to.id]++;
+  }
   const placedSigns = [];
   for (const hall of layout.halls) {
     const start = hall.points[0], end = hall.points[hall.points.length - 1];
     const from = nearestRoom(start[0], start[1]), to = nearestRoom(end[0], end[1]);
-    for (const [room, dest] of [[from, to], [to, from]]) {
-      const dx = dest.x - room.x, dy = dest.y - room.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len, ny = dx / len;
-      const along = 0.28;
-      let chosen = null;
-      for (const side of [1, -1]) {
-        const x = room.x + dx * along + nx * 46 * side;
-        const y = room.y + dy * along + ny * 46 * side;
-        if (x < 64 || x > W - 64 || y < 300 || y > H - 56) continue;
-        if (layout.sites.some(site => Math.hypot(site.x - x, site.y - y) < 92)) continue;
-        if (placedSigns.some(prev => Math.hypot(prev.x - x, prev.y - y) < 50)) continue;
-        chosen = {x, y};
-        break;
-      }
-      if (!chosen) continue;
-      placedSigns.push(chosen);
-      const arrow = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? '>' : '<') : (dy > 0 ? 'v' : '^');
-      const label = `${arrow} ${signLabel[dest.id] || dest.name}`;
-      shadow(chosen.x, chosen.y, 13);
-      put(surface(92, 44, () => sign(46, 41, label)), chosen.x, chosen.y, 41);
+    // One sign at a fork mouth, not a pair on every connecting trail.
+    const fork = id => degree[id] >= 3 || id === 'trailhead' || id === 'lookout';
+    const room = fork(from.id) ? from : fork(to.id) ? to : from;
+    const dest = room.id === from.id ? to : from;
+    if (!fork(room.id) && placedSigns.length) continue;
+    const dx = dest.x - room.x, dy = dest.y - room.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    let chosen = null;
+    for (const side of [1, -1]) {
+      const x = room.x + dx * 0.22 + nx * 42 * side;
+      const y = room.y + dy * 0.22 + ny * 42 * side;
+      if (x < 64 || x > W - 64 || y < 300 || y > H - 56) continue;
+      if (layout.sites.some(site => Math.hypot(site.x - x, site.y - y) < 92)) continue;
+      if (placedSigns.some(prev => Math.hypot(prev.x - x, prev.y - y) < 58)) continue;
+      chosen = {x, y};
+      break;
     }
+    if (!chosen) continue;
+    placedSigns.push(chosen);
+    const arrow = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? '>' : '<') : (dy > 0 ? 'v' : '^');
+    const label = `${arrow} ${signLabel[dest.id] || dest.name}`;
+    shadow(chosen.x, chosen.y, 13);
+    put(surface(92, 44, () => sign(46, 41, label)), chosen.x, chosen.y, 41);
+  }
+  for (const room of layout.rooms) {
+    if (degree[room.id] < 3 && room.id !== 'trailhead') continue;
+    const x = room.x + (room.id === 'trailhead' ? 0 : 18);
+    const y = room.y + (room.id === 'lookout' ? 28 : -8);
+    if (layout.sites.some(site => Math.hypot(site.x - x, site.y - y) < 40)) continue;
+    shadow(x, y + 6, 16);
+    put(surface(52, 40, () => {
+      box(8, 26, 34, 8, ink); box(10, 24, 30, 8, '#7a7658');
+      box(12, 18, 16, 8, ink); box(13, 17, 14, 8, '#8a8464');
+      box(26, 16, 14, 8, ink); box(27, 15, 12, 8, '#96906c');
+      box(16, 12, 12, 6, ink); box(17, 11, 10, 6, '#c9b991');
+      box(18, 12, 4, 2, '#d2c48c');
+    }), x, y + 10, 30);
   }
 
   for (let i = 0; i < 280; i++) {
@@ -397,11 +500,12 @@ export function paintLandscape(layout) {
     else if (r(3) === 1) { line(x, y, x + side * (8 + r(10)), y + 4 + r(6), bark, 2); }
     else { box(x, y, 5, 2, '#2d5a38'); box(x + 1, y - 1, 3, 1, '#4c8339'); }
   }
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 28; i++) {
     const hall = layout.halls[r(layout.halls.length)];
     const side = r(2) ? 1 : -1;
-    const x = hall.x + side * ((hall.width || 50) / 2 + 18 + r(16));
-    const y = hall.y + r(40) - 20;
+    const along = hall.points[r(2) ? 1 : 2];
+    const x = along[0] + side * ((hall.width || 50) / 2 + 18 + r(16));
+    const y = along[1] + r(18) - 9;
     if (onPath(layout, x, y) || inRoom(layout, x, y, 4)) continue;
     const tall = 10 + r(10);
     box(x, y - tall, 2, tall, '#1a3a28');
