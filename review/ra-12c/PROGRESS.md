@@ -13,7 +13,7 @@ Playable page: `/review/ra-12b/?seed=ra-08&slot=qa`
 
 ## In progress
 
-- Final commit, push, Codex handoff.
+- Push `grok/ra-12c` and hand off to Codex.
 
 ## Next
 
