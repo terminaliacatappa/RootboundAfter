@@ -527,6 +527,7 @@ function emitAttackMiss(state, actor, events, extra = {}) {
 }
 
 function resolvePlayerAttackHits(state, actor, events) {
+  if(actor.attackTicks>state.tuning.attackActiveTicks)return;
   const hits = [];
   for (const enemy of state.enemies) {
     if (!living(enemy)) continue;
@@ -560,8 +561,9 @@ function startPlayerAttack(state, actor, input, events) {
     const assist = chooseAssistTarget(actor, state.enemies, state.tuning);
     if (assist) faceToward(actor, assist.x, assist.y);
   }
-  actor.attackTicks = state.tuning.attackActiveTicks;
-  actor.recoveryTicks = attackRecoveryTicks(actor.speed, state.tuning);
+  const windup=state.terrain?.windupTicks??0;
+  actor.attackTicks = state.tuning.attackActiveTicks + windup;
+  actor.recoveryTicks = Math.max(5,attackRecoveryTicks(actor.speed, state.tuning)-windup);
   actor.swingHits = [];
   events.push({
     type: 'attack-start',

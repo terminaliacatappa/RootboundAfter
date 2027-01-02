@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#102c26">
+<link rel="icon" href="data:,"><title>Rootbound After · The old footpath · RA-07J</title>
+<link rel="preload" href="../../freddie.glb" as="fetch" crossorigin>
+<link rel="stylesheet" href="../../type.css"><link rel="stylesheet" href="trail.css">
+</head>
+<body>
+<canvas id="world" aria-label="Explore Mount Serapong"></canvas>
+<header>
+ <div><small>MOUNT SERAPONG</small><strong id="place">The old footpath</strong></div>
+ <button id="map" aria-label="Open trail map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17"/></svg></button>
+</header>
+<div id="party" aria-label="Party"></div>
+<div id="banner" hidden></div>
+<div id="stick" hidden><i></i></div>
+<button id="again" hidden>Try again</button><div id="hint">Finding the trail…</div>
+<div id="combat" hidden>
+ <button id="guard" aria-label="Guard">Guard</button>
+ <button id="skill" aria-label="Skill">Skill</button>
+ <button id="tactics" aria-label="Tactics">Tactics</button>
+</div>
+<button id="inspect" hidden>Inspect</button>
+<dialog id="sheet"><div><strong id="title"></strong><button id="close" aria-label="Close">×</button></div>
+<canvas id="chart" width="264" height="280" hidden></canvas>
+<p id="note"></p></dialog>
+<dialog id="editor" aria-label="Party tactics">
+<strong>Party tactics</strong>
+<p>Companions follow their presets. Only you use skills.</p>
+<div id="roles"></div>
+<button id="done">Done</button>
+</dialog>
+<script src="../../model.js"></script><script src="../../cast.js"></script><script src="../../ketapang.js"></script><script src="../../battle.js"></script>
+<script type="module" src="trail.mjs"></script>
+</body></html>

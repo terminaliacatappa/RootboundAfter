@@ -34,11 +34,15 @@ export function travel(s,input,blocks){
   const magnitude=Math.hypot(moveX,moveY);
   if(magnitude){
     const d=TICK_DT*locomotionSpeed(magnitude,tuning.walkSpeed,tuning.runSpeed)/magnitude;
+    const x=p.x,y=p.y;
     move(p,moveX*d,moveY*d,blocks);
+    const len=Math.hypot(p.x-x,p.y-y);
+    if(len){p.facingX=(p.x-x)/len;p.facingY=(p.y-y)/len}
   }
   const trail=s.trail.slice();
   if(distance(p,trail[0])>=4)trail.unshift(point(p));
   let index=0;
+  let preceding=p;
   for(const a of party){
     if(!living(a)||a===p)continue;
     let gap=0;
@@ -47,7 +51,9 @@ export function travel(s,input,blocks){
       index++;
     }
     const target=trail[index];
-    const ratio=Math.min(1,240*TICK_DT/(distance(a,target)||1));
+    const separation=distance(a,preceding);
+    preceding=a;
+    const ratio=Math.min(1,Math.min(240*TICK_DT,Math.max(0,separation-29))/(distance(a,target)||1));
     move(a,(target.x-a.x)*ratio,(target.y-a.y)*ratio,blocks);
   }
   return {...s,party,trail:trail.slice(0,32)};
