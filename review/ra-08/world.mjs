@@ -1,16 +1,30 @@
 // RA-08 map bounds. Movement matches the footpath walker footprint.
 export const W = 1320;
-export const H = 1560;
+export const H = 1880;
 export const clamp = (v, l, h) => Math.min(h, Math.max(l, v));
+
+function blocked(p, blocks) {
+  return blocks.some(([x, y, w, h]) => Math.abs(x - p.x) < w + 9 && Math.abs(y - p.y) < h + 7);
+}
+
+function slide(p, dx, dy, blocks, order) {
+  const next = {x: p.x, y: p.y};
+  for (const axis of order) {
+    const old = next[axis];
+    next[axis] = axis === 'x' ? clamp(old + dx, 40, W - 40) : clamp(old + dy, 260, H - 45);
+    if (blocked(next, blocks)) next[axis] = old;
+  }
+  return next;
+}
 
 export function move(p, dx, dy, blocks) {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 4));
   for (let n = 0; n < steps; n++) {
-    for (const axis of ['x', 'y']) {
-      const old = p[axis];
-      p[axis] = axis === 'x' ? clamp(old + dx / steps, 40, W - 40) : clamp(old + dy / steps, 260, H - 45);
-      if (blocks.some(([x, y, w, h]) => Math.abs(x - p.x) < w + 9 && Math.abs(y - p.y) < h + 7)) p[axis] = old;
-    }
+    const sx = dx / steps, sy = dy / steps;
+    const xy = slide(p, sx, sy, blocks, ['x', 'y']);
+    const yx = slide(p, sx, sy, blocks, ['y', 'x']);
+    const pick = Math.hypot(yx.x - p.x, yx.y - p.y) > Math.hypot(xy.x - p.x, xy.y - p.y) ? yx : xy;
+    p.x = pick.x; p.y = pick.y;
   }
 }
 

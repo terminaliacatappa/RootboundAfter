@@ -19,7 +19,7 @@ svg{width:26px;display:block;margin:auto}
 .member b{grid-column:1/-1;height:7px;background:#10201d;border:1px solid #648775}
 .member b i{display:block;height:100%;background:#ff826b}
 .member small{letter-spacing:0;margin:0;color:#ffe6a0}
-#banner{position:fixed;left:50%;top:calc(148px + env(safe-area-inset-top));translate:-50% 0;padding:8px 12px;font-size:14px;pointer-events:none;z-index:3}
+#banner{position:fixed;left:50%;top:calc(214px + env(safe-area-inset-top));translate:-50% 0;padding:8px 12px;font-size:14px;pointer-events:none;z-index:3}
 #hint{position:fixed;bottom:calc(6px + env(safe-area-inset-bottom));left:50%;translate:-50% 0;white-space:nowrap;padding:7px 12px;font-size:14px;pointer-events:none}
 :root{
  --edge:calc(env(safe-area-inset-right,0px) + clamp(20px,7vw,40px));
@@ -27,7 +27,8 @@ svg{width:26px;display:block;margin:auto}
  --main:clamp(84px,23vw,98px);
  --minor:clamp(64px,17vw,76px);
 }
-#combat{pointer-events:none}
+#combat{pointer-events:none;z-index:2}
+#attack,#interact,#dodge,#skill,#tactics{z-index:2}
 #attack,#interact,#dodge,#skill{
  position:fixed;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;
  touch-action:none;-webkit-touch-callout:none;user-select:none;pointer-events:auto;
@@ -38,9 +39,10 @@ svg{width:26px;display:block;margin:auto}
 #attack{right:var(--edge);bottom:var(--base);width:var(--main);height:var(--main);background:#ffd280;color:#39271b;border:3px solid #fff0b9;font-size:16px}
 #attack svg,#dodge svg,#skill svg{margin:0}
 #attack svg{width:32px}
-#interact{right:calc(var(--edge) + var(--main) + 12px);bottom:calc(var(--base) + var(--main) + 4px);font-size:12px;background:#fff1ba;color:#35291d;border-color:#fff9d8}
+#interact{right:calc(var(--edge) + var(--main) + var(--minor) + 20px);bottom:calc(var(--base) + 3px);font-size:12px;background:#fff1ba;color:#35291d;border-color:#fff9d8}
 #interact svg{width:22px;margin:0}
 #combat button:disabled,#attack:disabled{opacity:.38;cursor:default;transform:none}
+#combat #skill:disabled{opacity:.72;background:#1a433c;color:#d5efe4;border-color:#9df5d4}
 @media(prefers-reduced-motion:no-preference){
  #combat button,#attack{transition:opacity 130ms ease-out}
 }
@@ -48,7 +50,7 @@ svg{width:26px;display:block;margin:auto}
 #dodge svg,#skill svg{width:22px}
 #dodge{right:calc(var(--edge) + var(--main) + 12px);bottom:calc(var(--base) + 3px);background:#20546a;border-color:#addbec}
 #skill{right:calc(var(--edge) + 12px);bottom:calc(var(--base) + var(--main) + 12px);background:#16554a;border-color:#9df5d4}
-#skill:disabled{background:#1f3933ed;color:#a4bbad;border-color:#688b7c}
+#combat #skill:disabled{opacity:.72;background:#1f3933ed;color:#a4bbad;border-color:#688b7c}
 #tactics{position:fixed;right:calc(72px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));font-size:12px;padding:4px}
 header div{max-width:calc(100vw - 182px);white-space:nowrap;overflow:hidden}
 @media(max-height:480px){#hint{left:12px;translate:none}:root{--base:calc(14px + env(safe-area-inset-bottom));--main:76px;--minor:60px}}
@@ -69,9 +71,11 @@ p{margin-bottom:2px;font-size:16px;line-height:1.5}
 }
 
 #again,#begin,#resume{position:fixed;left:50%;top:64%;translate:-50% 0;background:#ffd280;color:#39271b;padding:14px 30px}
-#choices{position:fixed;left:50%;top:42%;translate:-50% -50%;width:min(90vw,340px);padding:12px;display:grid;gap:8px;z-index:4}
-#choices button{width:100%}
-#loadout{position:fixed;left:10px;right:10px;top:calc(132px + env(safe-area-inset-top));padding:6px 8px;font-size:12px;pointer-events:none}
+#choices{position:fixed;left:50%;top:38%;translate:-50% -50%;width:min(90vw,340px);padding:12px;display:grid;gap:8px;z-index:4}
+#choices button{width:100%;padding:8px 10px;text-align:left;font-size:14px;line-height:1.3;white-space:normal}
+#choices span{display:block}
+#loadout,#instincts{position:fixed;left:10px;right:10px;top:calc(168px + env(safe-area-inset-top));padding:6px 8px;font-size:12px;pointer-events:none;line-height:1.35;background:#102e29f5;border:2px solid #c7ad74;box-shadow:0 0 0 2px #0a211e,0 5px #0c241ec9}
+#choices small{display:block;margin-top:3px;letter-spacing:0;color:#d5efc8}
 
 #dodge{isolation:isolate}
 #combat #dodge:disabled{opacity:.72}

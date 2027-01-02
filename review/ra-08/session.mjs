@@ -174,6 +174,35 @@ export function createRa08Session({slot = 'first', seed = PROVISIONAL.seed, stor
   }
   return {
     key, open, begin, resume, tick, pause, options, leave, retry, suspend, attach,
+    stageShot: (t, kind) => command(t, run => {
+      const field = run.field;
+      const enemy = field.arena?.enemies?.find(e => e.hp > 0) || field.groups.flatMap(g => g.enemies).find(e => e.hp !== 0);
+      const home = enemy ? {x: enemy.homeX ?? enemy.x, y: enemy.homeY ?? enemy.y} : null;
+      const room = field.layout.rooms.find(r => r.id === (field.active || 'yard')) || field.layout.rooms[0];
+      const anchor = kind === 'combat' && home ? home : kind === 'carry' ? field.layout.spawn : kind === 'room' ? room : null;
+      const party = field.party.map((a, i) => ({
+        ...a,
+        hp: a.maxHp,
+        x: anchor ? anchor.x - 34 - i * 22 : a.x,
+        y: anchor ? anchor.y + 30 + i * 8 : a.y,
+        facingX: anchor ? 1 : a.facingX, facingY: anchor ? -0.2 : a.facingY,
+      }));
+      const enemies = field.arena?.enemies.map(e => ({
+        ...e, x: e.homeX ?? e.x, y: e.homeY ?? e.y, telegraph: null, ai: 'idle', aiTicks: 0, attackTicks: 0,
+      }));
+      const next = {...field, party, arena: field.arena ? {...field.arena, party, enemies} : null};
+      return {state: {...run, seq: run.seq + 1, field: next}, events: []};
+    }),
+    restoreParty: t => command(t, run => {
+      const party = run.field.party.map(a => ({...a, hp: a.maxHp}));
+      const field = {...run.field, party, arena: run.field.arena ? {...run.field.arena, party} : null};
+      return {state: {...run, seq: run.seq + 1, field}, events: []};
+    }),
+    forceDefeat: t => command(t, run => {
+      const party = run.field.party.map(a => ({...a, hp: 0}));
+      const field = {...run.field, party, mode: 'defeat', arena: run.field.arena ? {...run.field.arena, party} : null};
+      return {state: {...run, seq: run.seq + 1, field, result: {kind: 'defeat', rescued: false, instinctsExpired: true}}, events: [{type: 'run-ended', kind: 'defeat'}]};
+    }),
     choose: (t, id) => command(t, run => chooseRunInstinct(run, id)),
     carry: (t, id) => command(t, run => carryRun(run, id)),
     getState: () => view(),

@@ -1,6 +1,6 @@
 // Seeded Serapong rooms from authored templates. Geometry only.
 import {PROVISIONAL} from './provisional.mjs';
-import {W, H, move, clearLine} from './world.mjs';
+import {W, H, clearLine} from './world.mjs';
 
 function rng(seed) {
   let h = 2166136261;
@@ -16,7 +16,7 @@ function rng(seed) {
 
 const TEMPLATES = Object.freeze({
   trailhead: {id: 'trailhead', name: 'Trailhead', w: 340, h: 200, floor: 'path'},
-  yard: {id: 'yard', name: 'The old footpath', w: 300, h: 230, floor: 'court', landmark: 'van'},
+  yard: {id: 'yard', name: 'Delivery yard', w: 300, h: 230, floor: 'court', landmark: 'van'},
   shelter: {id: 'shelter', name: 'Rain shelter', w: 300, h: 230, floor: 'court', landmark: 'shelter'},
   bunker: {id: 'bunker', name: 'Hillside bunker', w: 300, h: 230, floor: 'court', landmark: 'bunker'},
   pump: {id: 'pump', name: 'Pump house', w: 300, h: 230, floor: 'court', landmark: 'pump'},
@@ -26,19 +26,32 @@ const TEMPLATES = Object.freeze({
 
 // Inspect text is copied from the established Old Footpath landmarks.
 export const LANDMARK_TEXT = Object.freeze({
-  van: ['The old footpath', 'A vine has slipped through the steering wheel. The little van is rooted here now.'],
+  van: ['Delivery yard', 'A vine has slipped through the steering wheel. The little van is rooted here now.'],
   shelter: ['Rain shelter', 'A faded route map hangs under the eaves. Someone has lined a nest with the missing corner.'],
   bunker: ['Hillside bunker', 'A cool draught slips under the ferns. Somewhere inside, a drop of water falls.'],
   pump: ['Pump house', 'The pipe is cold under your paw. Water still runs beneath the road.'],
   lookout: ['Harbour lookout', 'A white wake curls past the cranes. From here it looks like a single loose thread.'],
 });
 
-function room(template, cx, cy) {
+function room(template, cx, cy, rand) {
+  const lobes = [{x: cx, y: cy, rx: template.w / 2, ry: template.h / 2}];
+  const extra = 2 + Math.floor(rand() * 2);
+  for (let i = 0; i < extra; i++) {
+    const ang = rand() * Math.PI * 2;
+    const dist = 28 + rand() * 42;
+    lobes.push({
+      x: cx + Math.cos(ang) * dist,
+      y: cy + Math.sin(ang) * dist * 0.78,
+      rx: template.w * (0.28 + rand() * 0.16),
+      ry: template.h * (0.26 + rand() * 0.16),
+    });
+  }
   return {
     id: template.id, name: template.name, landmark: template.landmark || null,
     x: cx, y: cy, w: template.w, h: template.h, floor: template.floor,
     left: cx - template.w / 2, right: cx + template.w / 2,
     top: cy - template.h / 2, bottom: cy + template.h / 2,
+    lobes,
   };
 }
 
@@ -74,13 +87,101 @@ function addRoomWalls(blocks, r, gaps) {
   }
 }
 
-function corridor(a, b) {
+function corridor(a, b, bend) {
   const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  const points = [
+    [a.x, a.y],
+    [a.x + dx * 0.32 + nx * bend, a.y + dy * 0.32 + ny * bend],
+    [a.x + dx * 0.68 - nx * bend * 0.55, a.y + dy * 0.68 - ny * bend * 0.55],
+    [b.x, b.y],
+  ];
   return {
     x, y,
     w: Math.max(56, Math.abs(a.x - b.x)),
     h: Math.max(56, Math.abs(a.y - b.y)),
+    width: 68,
+    bend,
+    points,
   };
+}
+
+function nearSegment(x, y, a, b, radius) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len));
+  return Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)) <= radius;
+}
+
+function inLobe(lobe, x, y, pad, seedX, seedY) {
+  const nx = (x - lobe.x) / (lobe.rx + pad);
+  const ny = (y - lobe.y) / (lobe.ry + pad);
+  const ang = Math.atan2(ny, nx);
+  const wobble = 0.16 * Math.sin(ang * 3 + seedX * 0.01) + 0.1 * Math.sin(ang * 5 + seedY * 0.02) + 0.06 * Math.sin(ang * 7);
+  return nx * nx + ny * ny <= (1 + wobble) ** 2;
+}
+
+export function inClearing(layout, x, y, pad = 0) {
+  return layout.rooms.some(room => {
+    const lobes = room.lobes || [{x: room.x, y: room.y, rx: room.w / 2, ry: room.h / 2}];
+    return lobes.some(lobe => {
+      const reachX = (lobe.rx + pad) * 1.28;
+      const reachY = (lobe.ry + pad) * 1.28;
+      if (Math.abs(x - lobe.x) > reachX || Math.abs(y - lobe.y) > reachY) return false;
+      return inLobe(lobe, x, y, pad, room.x, room.y);
+    });
+  });
+}
+
+export function roomAt(layout, x, y) {
+  let best = null, bestD = 1e9;
+  for (const room of layout.rooms) {
+    if (!inClearing({rooms: [room], halls: layout.halls || []}, x, y, 10)) continue;
+    const d = Math.hypot(x - room.x, y - room.y);
+    if (d < bestD) { best = room; bestD = d; }
+  }
+  return best;
+}
+
+export function roadDistance(layout, x, y) {
+  const pts = layout.road || [];
+  let best = 1e9;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const len = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len));
+    best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
+  }
+  return best;
+}
+
+export function inTrail(layout, x, y, pad = 0) {
+  return layout.halls.some(hall => {
+    const radius = (hall.width || 50) / 2 + pad;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [px, py] of hall.points) {
+      if (px < minX) minX = px;
+      if (py < minY) minY = py;
+      if (px > maxX) maxX = px;
+      if (py > maxY) maxY = py;
+    }
+    if (x < minX - radius || x > maxX + radius || y < minY - radius || y > maxY + radius) return false;
+    for (let i = 1; i < hall.points.length; i++) {
+      if (nearSegment(x, y, hall.points[i - 1], hall.points[i], radius)) return true;
+    }
+    return false;
+  });
+}
+
+export function inRoad(layout, x, y, pad = 0) {
+  return roadDistance(layout, x, y) <= 50 + pad;
+}
+
+export function onWalkable(layout, x, y, pad = 0) {
+  return inClearing(layout, x, y, pad) || inTrail(layout, x, y, pad) || inRoad(layout, x, y, pad);
 }
 
 export function generateLayout(seed = PROVISIONAL.seed) {
@@ -95,16 +196,27 @@ export function generateLayout(seed = PROVISIONAL.seed) {
   const outerLeft = Math.min(left, right);
   const outerRight = Math.max(left, right);
 
+  const jitter = () => (rand() - 0.5) * 34;
   const rooms = [
-    room(TEMPLATES.trailhead, cx, 1380),
-    room(TEMPLATES.yard, left, 1120),
-    room(TEMPLATES.shelter, right, 1120),
-    room(TEMPLATES.bunker, left, 780),
-    room(TEMPLATES.pump, right, 780),
-    room(TEMPLATES.lookout, cx, 420),
-    room(TEMPLATES.secret, secretEast ? outerRight + 230 : outerLeft - 230, 780),
+    room(TEMPLATES.trailhead, cx + jitter() * 0.3, 1380 + jitter() * 0.2, rand),
+    room(TEMPLATES.yard, left + jitter(), 1120 + jitter(), rand),
+    room(TEMPLATES.shelter, right + jitter(), 1120 + jitter(), rand),
+    room(TEMPLATES.bunker, left + jitter(), 780 + jitter(), rand),
+    room(TEMPLATES.pump, right + jitter(), 780 + jitter(), rand),
+    room(TEMPLATES.lookout, cx + jitter() * 0.4, 420 + jitter() * 0.3, rand),
+    room(TEMPLATES.secret, secretEast ? outerRight + 230 : outerLeft - 230, 780 + jitter(), rand),
   ];
   const byId = Object.fromEntries(rooms.map(r => [r.id, r]));
+  const road = [
+    [cx + (rand() - 0.5) * 18, H - 36],
+    [cx + (rand() - 0.5) * 56, 1560],
+    [byId.trailhead.x + (rand() - 0.5) * 22, byId.trailhead.y + 8],
+    [cx + (mirror ? -78 : 78), 1210],
+    [cx + (mirror ? 62 : -62), 980],
+    [cx + (mirror ? -48 : 48), 740],
+    [byId.lookout.x + (rand() - 0.5) * 26, byId.lookout.y + 12],
+    [cx + (rand() - 0.5) * 20, 286],
+  ];
 
   // Main route stays open. The loop and the secret are optional branches.
   const links = [
@@ -115,40 +227,44 @@ export function generateLayout(seed = PROVISIONAL.seed) {
     ['yard', 'shelter'],
   ];
 
-  const gaps = Object.fromEntries(rooms.map(r => [r.id, {n: [], s: [], e: [], w: []}]));
   const halls = [];
   for (const [a, b] of links) {
     const A = byId[a], B = byId[b];
-    halls.push(corridor(A, B));
-    if (Math.abs(A.x - B.x) > Math.abs(A.y - B.y)) {
-      const doorY = (A.y + B.y) / 2;
-      gaps[a][A.x < B.x ? 'e' : 'w'].push(doorY);
-      gaps[b][B.x < A.x ? 'e' : 'w'].push(doorY);
-    } else {
-      const doorX = (A.x + B.x) / 2;
-      gaps[a][A.y < B.y ? 's' : 'n'].push(doorX);
-      gaps[b][B.y < A.y ? 's' : 'n'].push(doorX);
-    }
+    const bend = (rand() > 0.5 ? 1 : -1) * (28 + rand() * 34);
+    halls.push(corridor(A, B, bend));
   }
 
   const blocks = [];
-  for (const r of rooms) addRoomWalls(blocks, r, gaps[r.id]);
+  const layoutSoFar = {rooms, halls, road};
+  const open = (x, y) => onWalkable(layoutSoFar, x, y, 2);
+  for (let y = 270; y < H; y += 20) {
+    let start = null;
+    for (let x = 10; x <= W + 10; x += 20) {
+      if (x < W && !open(x, y)) {
+        if (start === null) start = x - 10;
+      } else if (start !== null) {
+        const length = x - 10 - start;
+        blocks.push([start + length / 2, y, length / 2, 10]);
+        start = null;
+      }
+    }
+  }
 
-  const spawn = {x: cx, y: 1400};
+  const spawn = {x: byId.trailhead.x, y: byId.trailhead.y + 20};
   const exits = [
-    {id: 'trailhead', x: cx, y: 1428},
-    {id: 'lookout', x: cx, y: 400},
+    {id: 'trailhead', x: byId.trailhead.x, y: byId.trailhead.y + 48},
+    {id: 'lookout', x: byId.lookout.x, y: byId.lookout.y - 20},
   ];
 
   const encounters = [
-    {id: 'yard', room: 'yard', variant: 'charge', enemies: [{kind: 'pandan', dx: 0, dy: -20}]},
-    {id: 'shelter', room: 'shelter', variant: 'area', enemies: [{kind: 'mimosa', dx: 10, dy: -16}]},
-    {id: 'bunker', room: 'bunker', variant: 'burrow', enemies: [{kind: 'fern', dx: -8, dy: -12}]},
-    {id: 'pump', room: 'pump', variant: 'ranged', enemies: [{kind: 'pitcher', dx: 16, dy: -8}, {kind: 'mimosa', dx: -36, dy: 24}]},
+    {id: 'yard', room: 'yard', variant: 'charge', enemies: [{kind: 'pandan', dx: 42, dy: 52}]},
+    {id: 'shelter', room: 'shelter', variant: 'area', enemies: [{kind: 'mimosa', dx: -28, dy: 46}]},
+    {id: 'bunker', room: 'bunker', variant: 'burrow', enemies: [{kind: 'fern', dx: 38, dy: 44}]},
+    {id: 'pump', room: 'pump', variant: 'ranged', enemies: [{kind: 'pitcher', dx: 28, dy: 42}, {kind: 'mimosa', dx: -46, dy: 58}]},
   ].map(group => {
     const r = byId[group.room];
     return {
-      id: group.id, cleared: false, variant: group.variant,
+      id: group.id, room: group.room, cleared: false, variant: group.variant,
       enemies: group.enemies.map((e, i) => ({
         id: group.id + '-' + i, kind: e.kind, variant: group.variant,
         x: r.x + e.dx, y: r.y + e.dy, hp: 1,
@@ -159,7 +275,7 @@ export function generateLayout(seed = PROVISIONAL.seed) {
   const breakables = [
     {id: 'crate-yard', kind: 'crate', room: 'yard', dx: -70, dy: 40, hp: PROVISIONAL.breakableHp.crate, drop: 'wood'},
     {id: 'debris-shelter', kind: 'debris', room: 'shelter', dx: 64, dy: 36, hp: PROVISIONAL.breakableHp.debris, drop: 'shell'},
-    {id: 'growth-bunker', kind: 'overgrowth', room: 'bunker', dx: 58, dy: 48, hp: PROVISIONAL.breakableHp.overgrowth, drop: 'fibre'},
+    {id: 'growth-bunker', kind: 'overgrowth', room: 'bunker', dx: -72, dy: 18, hp: PROVISIONAL.breakableHp.overgrowth, drop: 'fibre'},
     {id: 'crate-loop', kind: 'crate', room: loopEast ? 'pump' : 'bunker', dx: loopEast ? 90 : -90, dy: 0, hp: 1, drop: 'wood', shortcut: true},
     {id: 'growth-secret', kind: 'overgrowth', room: 'secret', dx: 0, dy: 20, hp: 2, drop: 'seed'},
   ].map(item => {
@@ -184,7 +300,7 @@ export function generateLayout(seed = PROVISIONAL.seed) {
 
   const rescue = {
     id: PROVISIONAL.injured.id,
-    x: byId.trailhead.x + 48, y: byId.trailhead.y - 8,
+    x: byId.trailhead.x + 62, y: byId.trailhead.y + 36,
     carriedBy: null, extracted: false,
   };
 
@@ -193,10 +309,44 @@ export function generateLayout(seed = PROVISIONAL.seed) {
     return {id: r.landmark, x: r.x, y: r.y - 36, name, note, room: r.id};
   });
 
-  return {
-    seed: String(seed), mirror, rooms, halls, blocks, spawn, exits, encounters,
+  const layout = {
+    seed: String(seed), mirror, rooms, halls, road, blocks, spawn, exits, encounters,
     breakables, nodes, hazards, rescue, sites, secretId: 'secret',
   };
+  settleEncounters(layout);
+  return layout;
+}
+
+function blockedAt(blocks, x, y) {
+  return blocks.some(([bx, by, w, h]) => Math.abs(bx - x) < w + 9 && Math.abs(by - y) < h + 7);
+}
+
+function settleEncounters(layout) {
+  const blocks = solidBlocks(layout);
+  for (const group of layout.encounters) {
+    const site = layout.sites.find(s => s.room === group.room);
+    for (const enemy of group.enemies) {
+      const clear = !blockedAt(blocks, enemy.x, enemy.y)
+        && inClearing(layout, enemy.x, enemy.y, -8)
+        && layout.breakables.every(prop => Math.hypot(enemy.x - prop.x, enemy.y - prop.y) > 36)
+        && (!site || Math.hypot(enemy.x - site.x, enemy.y - site.y) > 48);
+      if (clear) continue;
+      let placed = false;
+      for (let radius = 12; radius <= 88 && !placed; radius += 8) {
+        for (let i = 0; i < 16; i++) {
+          const x = enemy.x + Math.cos(i * Math.PI / 8) * radius;
+          const y = enemy.y + Math.sin(i * Math.PI / 8) * radius;
+          if (blockedAt(blocks, x, y) || !inClearing(layout, x, y, -8)) continue;
+          if (layout.breakables.some(prop => Math.hypot(x - prop.x, y - prop.y) <= 36)) continue;
+          if (site && Math.hypot(x - site.x, y - site.y) <= 48) continue;
+          enemy.x = x;
+          enemy.y = y;
+          placed = true;
+          break;
+        }
+      }
+    }
+  }
 }
 
 export function solidBlocks(layout, broken = []) {
@@ -207,9 +357,7 @@ export function solidBlocks(layout, broken = []) {
 
 export function walkable(layout, x, y, blocks) {
   if (x < 48 || x > W - 48 || y < 280 || y > H - 56) return false;
-  const p = {x, y};
-  move(p, 0, 0, blocks);
-  return p.x === x && p.y === y;
+  return !blockedAt(blocks, x, y);
 }
 
 export function routeOpen(layout, blocks, from, to) {
@@ -243,12 +391,10 @@ export function exitsReachable(layout, broken = []) {
 
 export function entranceClear(layout) {
   return layout.encounters.every(group => group.enemies.every(enemy => {
-    const room = layout.rooms.find(r => r.id === group.id || r.id === group.room);
-    const host = layout.rooms.find(r => Math.hypot(r.x - enemy.x, r.y - enemy.y) < Math.max(r.w, r.h));
-    const box = host || room;
+    const box = layout.rooms.find(r => r.id === (group.room || group.id));
     if (!box) return false;
     const nearDoor = enemy.x < box.left + 36 || enemy.x > box.right - 36 || enemy.y < box.top + 36 || enemy.y > box.bottom - 36;
-    return !nearDoor;
+    return !nearDoor && inClearing(layout, enemy.x, enemy.y, -8) && !blockedAt(solidBlocks(layout), enemy.x, enemy.y);
   }));
 }
 

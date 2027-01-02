@@ -34,21 +34,28 @@ export const PROVISIONAL = Object.freeze({
     charm: Object.freeze({id: 'charm', name: 'Tide charm', speed: 4, reach: 0, cadence: 2, dodgeReduction: 0.25}),
     vest: Object.freeze({id: 'vest', name: 'Woven vest', maxHp: 12, reach: 0, cadence: 0, dodgeReduction: 0}),
   }),
-  // No Instinct names exist in the repo or the brief. These identifiers are
-  // placeholders for an owner decision, not new lore.
+  // Functional playtest names. Ids stay provisional. These are proposals, not lore.
   instincts: Object.freeze({
     PLACEHOLDER_INSTINCT_REACH: Object.freeze({
-      id: 'PLACEHOLDER_INSTINCT_REACH', affects: 'attack', reach: 4, rankReach: 3,
+      id: 'PLACEHOLDER_INSTINCT_REACH', label: 'Long Reach',
+      detail: 'Swipe reach +4 px', rankDetail: '+3 px per extra rank',
+      affects: 'attack', reach: 4, rankReach: 3,
     }),
     PLACEHOLDER_INSTINCT_DODGE: Object.freeze({
-      id: 'PLACEHOLDER_INSTINCT_DODGE', affects: 'dodge', dodgeReduction: 0.15, rankDodge: 0.1,
+      id: 'PLACEHOLDER_INSTINCT_DODGE', label: 'Quick Dodge',
+      detail: 'Dodge wait -15%', rankDetail: '-10% per extra rank',
+      affects: 'dodge', dodgeReduction: 0.15, rankDodge: 0.1,
     }),
     PLACEHOLDER_INSTINCT_SKILL: Object.freeze({
-      id: 'PLACEHOLDER_INSTINCT_SKILL', affects: 'skill', skillReach: 8, rankSkill: 4,
+      id: 'PLACEHOLDER_INSTINCT_SKILL', label: 'Wide Skill',
+      detail: 'Skill reach +8 px', rankDetail: '+4 px per extra rank',
+      affects: 'skill', skillReach: 8, rankSkill: 4,
     }),
   }),
   evolution: Object.freeze({
     id: 'PLACEHOLDER_EVOLUTION_REACH_DODGE',
+    label: 'Long Reach and Quick Dodge',
+    detail: 'Swipe reach +6 px and dodge wait -22%',
     from: Object.freeze(['PLACEHOLDER_INSTINCT_REACH', 'PLACEHOLDER_INSTINCT_DODGE']),
     reach: 6,
     dodgeReduction: 0.22,
@@ -64,17 +71,25 @@ export const PROVISIONAL = Object.freeze({
     pitcher: 'ranged',
     mimosa: 'area',
   }),
+  // Burrow ferns warn inside the engage ring. Default fern kiting sits outside it.
+  enemyTuning: Object.freeze({
+    fernPreferredDistance: 68,
+    fernMinFireDistance: 28,
+    fernRetreatSlack: 12,
+    fernAttackRange: 132,
+  }),
   hazardSlow: 0.55,
   exitRadius: 38,
   engageDistance: 106,
 });
 
 export const OWNER_DECISIONS = Object.freeze([
-  'Instinct names, ranks and evolution results are placeholders.',
+  'Proposed Instinct names: Long Reach, Quick Dodge, Wide Skill, and the Long Reach and Quick Dodge evolution. Ids remain provisional.',
   'The injured animal has no established name; the playtest uses PLACEHOLDER_INJURED_CAT.',
   'Camp gear is mapped onto reach, cadence and dodge cooldown for this playtest.',
   'Carrier speed, attack and reach factors are provisional.',
   'Nest fern burrow and Pandan charge are encounter variants of existing species.',
+  'Burrow fern warning distance is tuned so the plant can telegraph inside the engage ring.',
   'Room graph, breakable drops and hazard slow are playtest fixtures.',
   'Starting Focus 1 and capacity 3 match the earlier isolated footpath fixture.',
 ]);

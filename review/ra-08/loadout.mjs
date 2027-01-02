@@ -38,13 +38,24 @@ export function instinctBonus(record) {
   return bonus;
 }
 
+export function fixtureBase(member) {
+  const kaya = member.id === 'kaya';
+  return {
+    attack: Number.isFinite(member.baseAttack) ? member.baseAttack : 10,
+    defense: Number.isFinite(member.baseDefense) ? member.baseDefense : 2,
+    speed: Number.isFinite(member.baseSpeed) ? member.baseSpeed : (kaya ? 15 : 14),
+    maxHp: Number.isFinite(member.baseMaxHp) ? member.baseMaxHp : (kaya ? 34 : 36),
+  };
+}
+
 export function effectiveStats(member, record, carrying) {
   const gear = PROVISIONAL.gear[member.gear] || null;
   const instinct = instinctBonus(record);
-  let attack = member.baseAttack + (gear?.attack || 0);
-  let defense = member.baseDefense + (gear?.defense || 0);
-  let speed = member.baseSpeed + (gear?.speed || 0);
-  let maxHp = member.baseMaxHp + (gear?.maxHp || 0);
+  const base = fixtureBase(member);
+  let attack = base.attack + (gear?.attack || 0);
+  let defense = base.defense + (gear?.defense || 0);
+  let speed = base.speed + (gear?.speed || 0);
+  let maxHp = base.maxHp + (gear?.maxHp || 0);
   let reach = tuning.meleeReach + (gear?.reach || 0) + instinct.reach;
   let dodgeReduction = (gear?.dodgeReduction || 0) + instinct.dodgeReduction;
   let cadence = gear?.cadence || 0;
@@ -57,6 +68,7 @@ export function effectiveStats(member, record, carrying) {
   attack = Math.max(1, Math.round(attack));
   defense = Math.max(0, Math.round(defense));
   speed = clamp(Math.round(speed), PROVISIONAL.limits.speedMin, PROVISIONAL.limits.speedMax);
+  if (!Number.isFinite(speed) || speed <= 0) speed = base.speed;
   reach = clamp(Math.round(reach), PROVISIONAL.limits.reachMin, PROVISIONAL.limits.reachMax);
   dodgeReduction = clamp(dodgeReduction, 0, PROVISIONAL.limits.dodgeReductionMax);
   const recovery = Math.max(PROVISIONAL.limits.recoveryMin, attackRecoveryTicks(speed, tuning) - cadence);

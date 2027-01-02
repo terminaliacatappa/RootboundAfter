@@ -3,9 +3,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#102c26">
 <link rel="icon" href="data:,">
-<title>Rootbound After · RA-08 expedition</title>
+<title>Rootbound After · Serapong expedition</title>
 <link rel="preload" href="../../freddie.glb" as="fetch" crossorigin>
-<link rel="stylesheet" href="../../type.css"><link rel="stylesheet" href="trail.css?v=ra08">
+<link rel="stylesheet" href="../../type.css"><link rel="stylesheet" href="trail.css?v=ra08c">
 </head>
 <body>
 <canvas id="world" aria-label="Explore the Serapong expedition"></canvas>
@@ -15,7 +15,8 @@
 </header>
 <div id="party" aria-label="Party"></div>
 <div id="banner" hidden></div>
-<div id="loadout"></div>
+<div id="loadout" hidden></div>
+<div id="instincts" hidden></div>
 <div id="stick" hidden><i></i></div>
 <button id="begin" hidden>Begin</button>
 <button id="resume" hidden>Resume</button>
@@ -27,11 +28,17 @@
  <button id="skill" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M8 1h2v4h2v2h2v2h4v2h-4v2h-2v2h-2v4H8v-4H6v-2H4v-2H0V9h4V7h2V5h2z"/></svg><span id="skillLabel">Skill</span></button>
  <button id="tactics" disabled aria-label="Extract">Leave</button>
 </div>
-<button id="attack" disabled>Attack</button>
-<button id="interact" hidden>Interact</button>
+<button id="attack" disabled>
+ <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 21v-5h2v-4h3V9h3V6h4V4h5l-5 4-4 4-4 5zm6 1v-4h2v-4h3v-3h3V9h5l-4 4-4 5zm7-1v-4h2v-2h4z"/></svg>
+ Attack
+</button>
+<button id="interact" hidden>
+ <svg class="interact" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 2h12v2h2v2h2v9h-2v2h2v2h2v3h-4v-2h-2v-2H6v-2H4v-2H2V5h2zm2 4v8h10V6z"/></svg>
+ Interact
+</button>
 <dialog id="sheet"><div><strong id="title"></strong><button id="close" aria-label="Close">×</button></div>
 <canvas id="chart" width="264" height="280" hidden></canvas>
 <p id="note"></p></dialog>
-<script src="../../model.js"></script><script src="../../cast.js"></script>
-<script type="module" src="trail.mjs?v=ra08"></script>
+<script src="../../model.js"></script><script src="../../cast.js"></script><script src="../../ketapang.js"></script><script src="../../battle.js"></script>
+<script type="module" src="trail.mjs?v=ra08c"></script>
 </body></html>

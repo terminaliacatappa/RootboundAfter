@@ -86,6 +86,8 @@ export function startRun(config = departure()) {
     rescue: {...layout.rescue},
     instincts: blankInstincts(party),
     choice: null,
+    choiceQueue: [],
+    expeditionXp: 0,
     hazardSlow: 1,
   });
   // Enemy hp is filled when the arena is created. Exploration copies stay unset until then.
@@ -209,7 +211,8 @@ function engage(field, group, blocks) {
     startingFocus: party.map(a => a.focus ?? PROVISIONAL.startingFocus),
     seed: field.seed + '/' + group.id,
     enemies: group.enemies.map(e => ({kind: e.kind, x: e.x, y: e.y, id: e.id})),
-    tuning: {arenaWidth: 1320, arenaHeight: 1560, walkSpeed: 120, runSpeed: 216, meleeReach: leader(field).reach || tuning.meleeReach},
+    tuning: {arenaWidth: 1320, arenaHeight: 1880, walkSpeed: 120, runSpeed: 216, meleeReach: leader(field).reach || tuning.meleeReach},
+    enemyTuning: PROVISIONAL.enemyTuning,
   });
   if (field.swing) carryStrike(leader({party: arena.party, playerId: field.playerId}), field.swing);
   for (const enemy of arena.enemies) {
@@ -297,11 +300,14 @@ function stepCombat(field, input, blocks, events) {
   next = {...next, groups, mode: 'explore', active: null, arena: null, trail, swing: null};
   events.push({type: cleared ? 'cleared' : 'escaped', group: home.id});
   if (cleared) {
-    next.choice = {
-      actorId: next.playerId,
+    const livingIds = next.party.filter(living).map(a => a.id);
+    next.expeditionXp = (next.expeditionXp || 0) + 1;
+    next.choiceQueue = livingIds.slice(1);
+    next.choice = livingIds.length ? {
+      actorId: livingIds[0],
       options: Object.keys(PROVISIONAL.instincts),
-    };
-    events.push({type: 'instinct-offer', actorId: next.playerId, options: next.choice.options});
+    } : null;
+    if (next.choice) events.push({type: 'instinct-offer', actorId: next.choice.actorId, options: next.choice.options, expeditionXp: next.expeditionXp});
   }
   return next;
 }
@@ -334,7 +340,7 @@ function advance(field, input, blocks, events) {
     if (swing?.age === 0) next.swingSerial = (field.swingSerial || 0) + 1;
     if (swing && swing.age === WINDUP) next = hitBreakables(next, leader(next), blocks, events, 'e' + next.swingSerial);
     const target = next.awareness.find(c => c.inReach && (pressed || swing));
-    const close = next.awareness.find(c => c.distance <= PROVISIONAL.engageDistance && c.alert >= 1);
+    const close = next.awareness.find(c => c.distance <= PROVISIONAL.engageDistance && c.alert > 0);
     const groupId = target?.group || close?.group;
     if (groupId) {
       const group = next.groups.find(g => g.id === groupId);
@@ -384,12 +390,10 @@ export function tickRun(run, input = {}) {
     const actor = {...field.party[i]};
     const step = DODGE.distance * (1.6 - 1.2 * dash.age / (DODGE.ticks - 1)) / DODGE.ticks;
     actor.facingX = dash.dx; actor.facingY = dash.dy;
+    actor.invulnTicks = Math.max(2, actor.invulnTicks || 0);
     move(actor, dash.dx * step, dash.dy * step, blocks);
     field.party = field.party.map((a, j) => j === i ? actor : a);
-    if (field.arena) {
-      actor.invulnTicks = Math.max(2, actor.invulnTicks || 0);
-      field.arena = {...field.arena, party: field.party};
-    }
+    if (field.arena) field.arena = {...field.arena, party: field.party};
     field = advance(field, {}, blocks, events);
   } else {
     field = advance(field, input, blocks, events);
@@ -408,8 +412,13 @@ export function chooseRunInstinct(run, instinctId) {
   if (!run.field.choice.options.includes(instinctId)) return {state: run, events: [], reason: 'unavailable'};
   const actorId = run.field.choice.actorId;
   const instincts = {...run.field.instincts, [actorId]: chooseInstinct(run.field.instincts[actorId], instinctId)};
-  const field = refresh({...run.field, instincts, choice: null});
-  return {state: {...run, seq: run.seq + 1, field}, events: [{type: 'instinct-chosen', actorId, instinctId, record: instincts[actorId]}]};
+  const queue = [...(run.field.choiceQueue || [])];
+  const nextId = queue.shift() || null;
+  const choice = nextId ? {actorId: nextId, options: Object.keys(PROVISIONAL.instincts)} : null;
+  const field = refresh({...run.field, instincts, choice, choiceQueue: queue});
+  const events = [{type: 'instinct-chosen', actorId, instinctId, record: instincts[actorId]}];
+  if (choice) events.push({type: 'instinct-offer', actorId: choice.actorId, options: choice.options, expeditionXp: field.expeditionXp});
+  return {state: {...run, seq: run.seq + 1, field}, events};
 }
 
 export function carryRun(run, carrierId) {
