@@ -1,6 +1,6 @@
 # RA-12C handoff for Codex
 
-Branch `grok/ra-12c`. Base `386496b979f8f260ffcc8de1a1615354e88d29b0`. Head `dd6ec53e684a4246ebf7ef713742ffb337afc181`.
+Branch `grok/ra-12c`. Base `386496b979f8f260ffcc8de1a1615354e88d29b0`. Head is the latest `grok/ra-12c` commit.
 Play `/review/ra-12b/?seed=ra-08&slot=qa`. Drag to walk, pull farther to run. Attack, Dodge, Skill, Leave, map, party cards.
 
 ## Try
